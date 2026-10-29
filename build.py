@@ -79,7 +79,7 @@ def build():
         gd = load_data(f'{game_type}.json')
         if gd:
             history = list(reversed(gd))[:MAX_HISTORY]
-            with open(os.path.join(data_out, f'{game_type}_history.json'), 'w') as f:
+            with open(os.path.join(data_out, f'{game_type}_history.json'), 'w', encoding='utf-8') as f:
                 json.dump(history, f, ensure_ascii=False)
         for suffix in ['_analysis.json', '_autoplay.json', '_evaluation.json']:
             fpath = os.path.join(DATA_DIR, f'{game_type}{suffix}')
