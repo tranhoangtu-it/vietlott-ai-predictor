@@ -15,7 +15,12 @@ vietvudanh/vietlott-data (GitHub, daily JSONL)
             │                   → EnsemblePredictor → data/predictions.json, <game>_analysis.json
             └─ backend/ai_autoplay_engine.py  backtest N plays vs real draws + seeded random-pick
                                               baseline → <game>_autoplay.json (scoring: backtest_scoring.py)
-build.py   runs the 3 steps above, copies data (history trimmed to 1000) + frontend/ → dist/
+            └─ backend/model_evaluation.py   walk-forward test of every strategy (random/hot/cold/overdue/
+                                              statistical/RF/LSTM) vs hypergeometric chance + holdout
+                                              selection + randomness tests → <game>_evaluation.json
+backend/vietlott_prize_scraper.py  live jackpots + winners per tier from vietlott.vn
+  └─ backend/ticket_economics.py   exact tier odds, 10% PIT, jackpot sharing, EV, break-even → economics.json
+build.py   runs all steps above, copies data (history trimmed to 1000) + frontend/ → dist/
 frontend/  static vanilla JS dashboard; reads ./data/*.json (DATA_BASE in app.js)
 backend/app.py  optional Flask dev server: serves frontend + /api/* (status, collect-data, train,
                 predictions, history, analysis, quick-predict)
@@ -30,6 +35,8 @@ pip install -r requirements.txt     # CI installs CPU-only torch separately
 python build.py                     # full pipeline → dist/ (static site)
 python backend/app.py               # dev server at http://localhost:5000 (auto-collects/trains on first run)
 python -m unittest discover tests   # stdlib unittest; no torch/numpy needed (runs in CI before build)
+python backend/model_evaluation.py --no-ml   # fast evaluation (stdlib only); drop --no-ml for RF/LSTM (~5 min)
+EVAL_ML=0 python build.py           # skip RF/LSTM evaluation in the build
 ```
 
 Tests stub `scraper`/`ai_engine` via `sys.modules`; keep scoring logic in `backend/backtest_scoring.py` (pure stdlib) so it stays testable. No linter is configured.
@@ -41,7 +48,9 @@ Tests stub `scraper`/`ai_engine` via `sys.modules`; keep scoring logic in `backe
 ## Gotchas
 
 - `frontend/data` is a tracked symlink to an absolute path on the author's machine; for local static preview, serve `dist/` after `python build.py` instead.
-- `scraper.py` clones into `/tmp/vietlott-data` (POSIX path); on Windows use Git Bash/WSL or adjust.
+- `scraper.py` clones into `/tmp/vietlott-data` (POSIX path); on Windows use Git Bash/WSL or adjust, and set `PYTHONIOENCODING=utf-8` (console prints `→`).
+- Bingo18 data is 3 dice (1–6, repeats) but `GAME_CONFIG` models it as 3 distinct numbers in 1–18, so its predictions/backtest are not meaningful; it is excluded from `model_evaluation.py`. Max 3D/3D+ and Bingo18 prize tables in `backtest_scoring.py` are not verified against vietlott.vn.
+- Evaluation results on real data (2026-10-29): no strategy beats chance (all p > 0.05); the "best" strategy on the first half regresses to chance on the holdout half. Keep UI copy consistent with this.
 - `data/`, `dist/`, `models/` are build outputs (gitignored) — never commit them.
 - `frontend/ai-autoplay-tab.js` depends on globals from `app.js` (`DATA_BASE`, `currentGame`, `fetchJSON`, `isDigitGame`, `showToast`); load order in `index.html` matters.
 - Adding a game: update `GAME_FILES` + `GAME_CONFIG` + a `parse_<game>` in `scraper.py`, prize table in `backtest_scoring.py` (and `PRIZE_TABLE` in `frontend/app.js`), and frontend game selector.

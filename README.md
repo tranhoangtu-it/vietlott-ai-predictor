@@ -13,7 +13,9 @@ Machine learning application for analyzing Vietlott lottery patterns using LSTM 
 - LSTM neural network for sequence prediction
 - Random Forest ensemble model
 - Statistical frequency analysis
-- AI Auto-Play backtest: simulated plays scored against real draw results
+- AI Auto-Play backtest: simulated plays scored against real draw results, side by side with a random-pick baseline
+- Walk-forward evaluation of every strategy (incl. LSTM and Random Forest) on real draws, with z-tests against chance and an out-of-sample check
+- Ticket economics from live vietlott.vn jackpots: expected value per ticket after tax and jackpot sharing, break-even jackpot
 - Static web dashboard, auto-rebuilt twice daily via GitHub Actions
 
 Supported games: Power 6/55, Mega 6/45, Power 5/35, Max 3D, Max 3D+, Keno, Bingo18.
@@ -32,7 +34,21 @@ Supported games: Power 6/55, Mega 6/45, Power 5/35, Max 3D, Max 3D+, Keno, Bingo
 pip install -r requirements.txt
 python backend/app.py      # dev server at http://localhost:5000
 python build.py            # full pipeline → static site in dist/
+python -m unittest discover tests
 ```
+
+## What the real data says (as of 2026-10-29)
+
+Walk-forward test on the last 300 real draws per game, each model seeing only earlier draws:
+
+| Strategy | Power 6/55 | Mega 6/45 | Power 5/35 |
+|---|---|---|---|
+| Chance (theory) | 0.654 | 0.800 | 0.714 |
+| LSTM | 0.673 (p=0.66) | 0.777 (p=0.61) | 0.713 (p=0.98) |
+| Random Forest + GB | 0.667 (p=0.77) | 0.813 (p=0.77) | 0.703 (p=0.80) |
+| Statistical | 0.647 (p=0.85) | 0.787 (p=0.77) | 0.780 (p=0.12) |
+
+Mean matched numbers per ticket. No strategy differs from chance, and the best strategy on the first half falls back to chance on the second. With live jackpots, a 10,000đ ticket is worth about 3,100–3,300đ in expectation after tax and jackpot sharing.
 
 ## Models
 

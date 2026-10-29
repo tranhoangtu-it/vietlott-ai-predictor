@@ -60,7 +60,7 @@ function switchPage(page) {
     document.getElementById(`page-${page}`).classList.add('active');
     ({ dashboard: loadDashboard, predictions: loadPredictions,
        history: loadHistory, analysis: loadAnalysis,
-       simulator: setupSimulator, autoplay: loadAutoplay })[page]?.();
+       simulator: setupSimulator, autoplay: loadAutoplay, insights: loadInsights })[page]?.();
 }
 
 function initGameSelect() {
