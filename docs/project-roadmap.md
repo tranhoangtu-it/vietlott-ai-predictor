@@ -18,8 +18,8 @@ Updated: 2026-10-29 · Owner: Trần Hoàng Tú · Budget: 0đ · Effort: solo
 - [ ] Make repo public; set homepage URL; replace topics with relevant ones
 - [ ] Remove/replace `frontend/data` absolute-path symlink
 - [ ] README: screenshot/GIF
-- [ ] OG/Twitter meta tags + preview image in `frontend/index.html`
-- [ ] Random-pick baseline in backtest view
+- [x] OG/Twitter meta tags in `frontend/index.html` (preview image still TODO)
+- [x] Random-pick baseline in backtest view
 - [ ] Sponsor button (`.github/FUNDING.yml`)
 - [ ] Cloudflare Web Analytics enabled
 - [ ] Decide on renaming "AI Auto-Play"

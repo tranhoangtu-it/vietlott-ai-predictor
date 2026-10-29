@@ -38,6 +38,9 @@ jobs:
           pip install flask flask-cors numpy pandas scikit-learn requests beautifulsoup4
           pip install torch --index-url https://download.pytorch.org/whl/cpu
 
+      - name: Run unit tests
+        run: python -m unittest discover tests
+
       - name: Collect data & train AI models
         run: python build.py
 
