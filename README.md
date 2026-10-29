@@ -48,7 +48,7 @@ Walk-forward test on the last 300 real draws per game, each model seeing only ea
 | Random Forest + GB | 0.703 (p=0.25) | 0.847 (p=0.30) | 0.640 (p=0.08) |
 | Statistical | 0.647 (p=0.85) | 0.780 (p=0.66) | 0.800 (p=0.04) |
 
-Mean matched numbers per ticket, models retrained every 100 draws. The best strategy on the first half of Power 6/55 and Mega 6/45 falls back to chance (or below) on the second half. The one exception is the statistical strategy on Power 5/35, a game that started in 06/2025 (p=0.04, holdout p=0.04). That is roughly the one false positive expected from ~25 tests, and ML results shift between runs with different retrain intervals, so treat it as a signal to re-check as draws accumulate, not as skill. With live jackpots, a 10,000đ ticket is worth about 3,100–3,300đ in expectation after tax and jackpot sharing.
+Mean matched numbers per ticket, models retrained every 100 draws. The best strategy on the first half of Power 6/55 and Mega 6/45 falls back to chance (or below) on the second half. The one exception is the statistical strategy on Power 5/35, a game that started in 06/2025 (p=0.04, holdout p=0.04). That is roughly the one false positive expected from ~25 tests, and ML results shift between runs with different retrain intervals, so treat it as a signal to re-check as draws accumulate, not as skill. With live jackpots, a 10,000đ ticket of Power 6/55, Mega 6/45 or Lotto 5/35 is worth about 3,100–3,400đ in expectation after tax and jackpot sharing. Fixed-prize games return more per đồng but still lose: Keno level 10 57.8%, Bingo18 50–57% depending on the bet, Max 3D 54.5%, each matching what the real draw history actually paid to within 0.1–0.5 points for the bets checked.
 
 ## Models
 

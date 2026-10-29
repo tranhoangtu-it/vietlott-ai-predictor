@@ -29,7 +29,10 @@ def write_economics():
             tiers = live['tiers']
             jackpot = tiers['jackpot']['prize']
             jackpot2 = tiers.get('jackpot2', {}).get('prize')
-            tickets = estimate_tickets_sold(game_type, tiers['third']['winners'])
+            tickets = estimate_tickets_sold(game_type, tiers[g['sales_tier']]['winners'])
+        elif g['min_jackpot'] is None:
+            print(f"  [{game_type}] no live prizes and no published minimum jackpot, skipped")
+            continue
         else:
             jackpot, jackpot2, tickets = g['min_jackpot'], g.get('min_jackpot2'), None
         games[game_type] = {

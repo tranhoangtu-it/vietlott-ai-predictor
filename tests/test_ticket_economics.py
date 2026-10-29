@@ -29,6 +29,18 @@ class TierProbabilitiesTest(unittest.TestCase):
         self.assertAlmostEqual(p['jackpot2'], 6 / total)
         self.assertAlmostEqual(p['first'], 6 * 48 / total)
 
+    def test_power535_special_ball_tiers(self):
+        p = tier_probabilities('power535')
+        total = math.comb(35, 5)
+        self.assertAlmostEqual(p['jackpot'], 1 / total / 12)
+        self.assertAlmostEqual(p['first'], 1 / total * 11 / 12)
+        no_prize = sum(math.comb(5, k) * math.comb(30, 5 - k) for k in range(3)) / total * 11 / 12
+        self.assertAlmostEqual(sum(p.values()) + no_prize, 1.0)
+
+    def test_power535_sales_estimated_from_consolation_winners(self):
+        p = tier_probabilities('power535')['consolation']
+        self.assertAlmostEqual(estimate_tickets_sold('power535', 18_005), 18_005 / p)
+
     def test_probabilities_of_all_match_counts_sum_to_one(self):
         # mega645 tiers 3..6 plus the 0..2 "no prize" mass must equal 1
         p = tier_probabilities('mega645')
@@ -47,7 +59,7 @@ class TaxTest(unittest.TestCase):
 class SalesAndSharingTest(unittest.TestCase):
     def test_estimate_tickets_sold_from_third_prize_winners(self):
         p3 = tier_probabilities('mega645')['third']
-        self.assertAlmostEqual(estimate_tickets_sold('mega645', third_prize_winners=1000), 1000 / p3)
+        self.assertAlmostEqual(estimate_tickets_sold('mega645', 1000), 1000 / p3)
 
     def test_share_is_one_when_nobody_else_plays(self):
         self.assertAlmostEqual(expected_jackpot_share(0), 1.0)

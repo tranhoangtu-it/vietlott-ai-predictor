@@ -11,16 +11,24 @@ TICKET_PRICE = 10_000  # VND
 TAX_FREE_THRESHOLD = 10_000_000  # VND; PIT is 10% of the part above this per prize
 TAX_RATE = 0.10
 
+# sales_tier: the most common prize tier, whose published winner count gives the best
+# estimate of tickets sold. special_pool: separate drum for the special number (5/35).
 GAMES = {
     'mega645': {
-        'name': 'Mega 6/45', 'pool': 45, 'pick': 6, 'bonus': False,
+        'name': 'Mega 6/45', 'pool': 45, 'pick': 6, 'bonus': False, 'sales_tier': 'third',
         'min_jackpot': 12_000_000_000,
         'fixed': {'first': 10_000_000, 'second': 300_000, 'third': 30_000},
     },
     'power655': {
-        'name': 'Power 6/55', 'pool': 55, 'pick': 6, 'bonus': True,
+        'name': 'Power 6/55', 'pool': 55, 'pick': 6, 'bonus': True, 'sales_tier': 'third',
         'min_jackpot': 30_000_000_000, 'min_jackpot2': 3_000_000_000,
         'fixed': {'first': 40_000_000, 'second': 500_000, 'third': 50_000},
+    },
+    'power535': {
+        'name': 'Lotto 5/35', 'pool': 35, 'pick': 5, 'bonus': False, 'special_pool': 12,
+        'sales_tier': 'consolation', 'min_jackpot': None,  # minimum not published on the result page
+        'fixed': {'first': 10_000_000, 'second': 5_000_000, 'third': 500_000,
+                  'fourth': 100_000, 'fifth': 30_000, 'consolation': 10_000},
     },
 }
 
@@ -42,6 +50,16 @@ def tier_probabilities(game_type: str) -> dict:
     def exactly(k: int) -> float:
         return math.comb(pick, k) * math.comb(pool - pick, pick - k) / total
 
+    if 'special_pool' in g:
+        # Lotto 5/35: special number from its own drum; tiers by (main matches, special hit)
+        s = 1 / g['special_pool']
+        return {
+            'jackpot': exactly(5) * s, 'first': exactly(5) * (1 - s),
+            'second': exactly(4) * s, 'third': exactly(4) * (1 - s),
+            'fourth': exactly(3) * s, 'fifth': exactly(3) * (1 - s),
+            'consolation': sum(exactly(k) for k in range(3)) * s,
+        }
+
     probs = {'jackpot': exactly(6), 'first': exactly(5), 'second': exactly(4), 'third': exactly(3)}
     if g['bonus']:
         probs['jackpot2'] = pick / total
@@ -56,10 +74,10 @@ def net_prize(amount: float) -> float:
     return amount - TAX_RATE * (amount - TAX_FREE_THRESHOLD)
 
 
-def estimate_tickets_sold(game_type: str, third_prize_winners: int) -> float:
-    """Tickets in a draw, inferred from the published number of third-prize winners
-    (third prize is common enough that winners/probability is a tight estimate)."""
-    return third_prize_winners / tier_probabilities(game_type)['third']
+def estimate_tickets_sold(game_type: str, sales_tier_winners: int) -> float:
+    """Tickets in a draw, inferred from the published winner count of the game's most
+    common tier (common enough that winners/probability is a tight estimate)."""
+    return sales_tier_winners / tier_probabilities(game_type)[_game(game_type)['sales_tier']]
 
 
 def expected_jackpot_share(expected_co_winners: float) -> float:
