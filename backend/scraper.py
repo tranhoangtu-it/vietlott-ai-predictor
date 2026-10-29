@@ -48,7 +48,7 @@ GAME_CONFIG = {
         'digit_game': True,
     },
     'max3dplus': {
-        'name': 'Max 3D+',
+        'name': 'Max 3D Pro',  # key kept as max3dplus; data is 3d_pro.jsonl
         'max_number': 999,
         'pick_count': 6,
         'has_power': False,
@@ -188,7 +188,7 @@ def parse_max3d(filepath):
 
 
 def parse_max3dplus(filepath):
-    """Parse Max 3D+ JSONL → our format (same structure as Max 3D)"""
+    """Parse Max 3D Pro JSONL (3d_pro.jsonl) → our format (same structure as Max 3D)"""
     records = []
     with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
