@@ -9,7 +9,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'backend'))
 from scraper import collect_all_data, load_data, save_data, DATA_DIR, GAME_CONFIG
 from ai_engine import train_and_predict_all
 from ai_autoplay_engine import generate_all_autoplay
-from model_evaluation import evaluate_all
+from model_evaluation import chi_square_uniformity, evaluate_all
+from fixed_odds_economics import (bingo18_bets, bingo18_realized, keno_level10_value,
+                                  max3d_realized, max3d_value)
 from ticket_economics import GAMES, break_even_jackpot, estimate_tickets_sold, ticket_value
 from vietlott_prize_scraper import fetch_latest_prizes
 
@@ -39,7 +41,26 @@ def write_economics():
         v = games[game_type]['value']
         print(f"  [{game_type}] jackpot={jackpot:,} EV/ticket={v['expected_value']:,.0f} "
               f"return={v['return_ratio']:.1%} live={bool(live)}")
-    save_data({'generated_at': datetime.now().isoformat(), 'games': games}, 'economics.json')
+    save_data({'generated_at': datetime.now().isoformat(), 'games': games,
+               'fixed_odds': fixed_odds_report()}, 'economics.json')
+
+
+def fixed_odds_report():
+    """Exact returns of fixed-prize games, checked against what real draws actually paid."""
+    report = {'keno': {'name': 'Keno bậc 10', **keno_level10_value()}}
+
+    bingo = [r['numbers'] for r in load_data('bingo18.json') or [] if len(r.get('numbers', [])) >= 3]
+    if bingo:
+        realized = {b['bet']: b['realized_return'] for b in bingo18_realized(bingo)}
+        report['bingo18'] = {
+            'name': 'Bingo18', 'draws': len(bingo), 'dice_fairness': chi_square_uniformity(bingo, 6),
+            'bets': [{**b, 'realized_return': realized[b['bet']]} for b in bingo18_bets()],
+        }
+
+    max3d = [r['all_prizes'] for r in load_data('max3d.json') or [] if isinstance(r.get('all_prizes'), dict)]
+    if max3d:
+        report['max3d'] = {'name': 'Max 3D', **max3d_value(), 'realized': max3d_realized(max3d)}
+    return report
 
 
 def build():
