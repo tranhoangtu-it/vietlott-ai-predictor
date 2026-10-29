@@ -31,6 +31,16 @@ class ParsePrizePageTest(unittest.TestCase):
         self.assertEqual(parsed['tiers']['jackpot2']['prize'], 4_675_557_550)
         self.assertEqual(parsed['tiers']['third'], {'winners': 16_183, 'prize': 50_000})
 
+    def test_parses_lotto535_jackpot_and_consolation_tiers(self):
+        page = """
+        <tr> <td>Giải Độc Đắc</td> <td><b>O O O O O + O</b></td> <td class="text-right">0</td> <td><b>7.221.525.000</b></td> </tr>
+        <tr> <td>Giải Ba</td> <td><b>O O O O</b></td> <td class="text-right">108</td> <td><b>500.000</b></td> </tr>
+        <tr> <td>Giải Khuyến Khích</td> <td><b>OO + O / O + O / O</b></td> <td class="text-right">18.005</td> <td><b>10.000</b></td> </tr>
+        """
+        tiers = parse_prize_page(page)['tiers']
+        self.assertEqual(tiers['jackpot']['prize'], 7_221_525_000)
+        self.assertEqual(tiers['consolation'], {'winners': 18_005, 'prize': 10_000})
+
     def test_page_without_table_has_no_tiers(self):
         self.assertEqual(parse_prize_page('<html><body>maintenance</body></html>')['tiers'], {})
 

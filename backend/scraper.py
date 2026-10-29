@@ -63,7 +63,7 @@ GAME_CONFIG = {
     },
     'bingo18': {
         'name': 'Bingo 18',
-        'max_number': 18,
+        'max_number': 6,  # three dice: faces 1-6 (repeats allowed)
         'pick_count': 3,
         'has_power': False,
         'digit_game': False,

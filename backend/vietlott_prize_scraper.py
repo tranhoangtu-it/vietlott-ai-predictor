@@ -10,12 +10,14 @@ from bs4 import BeautifulSoup
 RESULT_URLS = {
     'power655': 'https://vietlott.vn/vi/trung-thuong/ket-qua-trung-thuong/655',
     'mega645': 'https://vietlott.vn/vi/trung-thuong/ket-qua-trung-thuong/645',
+    'power535': 'https://vietlott.vn/vi/trung-thuong/ket-qua-trung-thuong/535',
 }
 
 # Tier labels as printed on vietlott.vn → keys used by ticket_economics
 TIER_LABELS = {
-    'Jackpot': 'jackpot', 'Jackpot 1': 'jackpot', 'Jackpot 2': 'jackpot2',
+    'Jackpot': 'jackpot', 'Jackpot 1': 'jackpot', 'Jackpot 2': 'jackpot2', 'Giải Độc Đắc': 'jackpot',
     'Giải Nhất': 'first', 'Giải Nhì': 'second', 'Giải Ba': 'third',
+    'Giải Tư': 'fourth', 'Giải Năm': 'fifth', 'Giải Khuyến Khích': 'consolation',
 }
 
 HEADERS = {'User-Agent': 'Mozilla/5.0 (vietlott-ai-predictor; educational research)'}
