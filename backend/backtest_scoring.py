@@ -5,17 +5,17 @@ and P/L summary. Pure stdlib so it can be tested without the ML stack.
 import random
 
 # ---------------------------------------------------------------------------
-# Prize table (VND) keyed by match count
+# Prize table (VND) keyed by match count - official vietlott.vn values.
+# Jackpot tiers use the minimum jackpot. Keno is the level-10 table (the AI
+# picks 10 numbers). Max 3D/3D+ and Bingo18 are not "count the matches" games,
+# so they have no entry here; see fixed_odds_economics.py for their real odds.
+# Power 5/35's prize table is not verified, so it is not backtested either.
 # ---------------------------------------------------------------------------
 PRIZE_TABLE = {
     'power655': {6: 30_000_000_000, 5: 40_000_000, 4: 500_000, 3: 50_000},
     'mega645':  {6: 12_000_000_000, 5: 10_000_000, 4: 300_000, 3: 30_000},
-    'keno':     {10: 2_000_000_000, 9: 500_000_000, 8: 50_000_000,
-                 7: 5_000_000, 6: 500_000, 5: 50_000, 4: 10_000},
-    'max3d':    {3: 1_000_000_000, 2: 10_000_000, 1: 100_000},
-    'max3dplus':{3: 1_000_000_000, 2: 10_000_000, 1: 100_000},
-    'bingo18':  {3: 2_000_000_000, 2: 500_000, 1: 20_000},
-    'power535': {6: 30_000_000_000, 5: 40_000_000, 4: 500_000, 3: 50_000},
+    'keno':     {10: 2_000_000_000, 9: 150_000_000, 8: 8_000_000, 7: 710_000,
+                 6: 80_000, 5: 20_000, 0: 10_000},
 }
 
 TICKET_PRICE = 10_000  # VND per play

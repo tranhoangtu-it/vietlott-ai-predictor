@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from scraper import load_data, DATA_DIR, GAME_CONFIG, save_data
 from ai_engine import StatisticalPredictor, DigitPredictor
-from backtest_scoring import TICKET_PRICE, count_matches, lookup_prize, random_pick, summarize
+from backtest_scoring import PRIZE_TABLE, TICKET_PRICE, count_matches, lookup_prize, random_pick, summarize
 
 
 def generate_autoplay(game_type: str, n_plays: int = 200) -> dict | None:
@@ -23,6 +23,9 @@ def generate_autoplay(game_type: str, n_plays: int = 200) -> dict | None:
     Returns a result dict (suitable for JSON serialisation) or None when
     there are insufficient draws.
     """
+    if game_type not in PRIZE_TABLE:
+        print(f"  [{game_type}] no verified match-count prize table, not backtested")
+        return None
     draws = load_data(f"{game_type}.json")
     if not draws or len(draws) < 50:
         print(f"  [{game_type}] insufficient data ({len(draws) if draws else 0} draws, need 50)")
