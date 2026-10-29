@@ -55,7 +55,7 @@ function renderEconomics(data) {
         `Mỗi vé 10.000đ trung bình chỉ thu về khoảng ${Math.round(worst.value.return_ratio * 100)}–${Math.round(Math.max(...games.map(g => g.value.return_ratio)) * 100)}% (mất ~${loss}đ/vé, đã tính thuế TNCN 10% và khả năng chia jackpot). Hãy coi tiền mua vé là chi phí giải trí, chỉ chi số tiền bạn chấp nhận mất hết.`,
         'Mua nhiều vé hoặc vé bao không làm tăng tỷ lệ hoàn vốn trên mỗi đồng — chỉ làm khoản lỗ kỳ vọng tăng theo đúng số tiền bỏ ra.',
         `Giá trị kỳ vọng chỉ dương khi jackpot vượt ngưỡng hòa vốn (${games.map(g => esc(g.name) + ' ≈ ' + esc(formatBigVND(g.break_even_jackpot))).join(', ')} ở lượng vé hiện tại); khi jackpot lớn lượng vé bán tăng nên ngưỡng thực tế còn cao hơn. Kể cả khi đó, gần như mọi người mua vẫn lỗ.`,
-        'Không chiến lược chọn số nào vượt may rủi (xem kiểm định bên dưới), nên chọn số nào cũng có xác suất như nhau. Điều duy nhất bạn kiểm soát được là ngân sách.',
+        'Trên dữ liệu thật, chưa chiến lược chọn số nào vượt may rủi một cách đáng tin (xem kiểm định bên dưới). Kể cả khi một chiến lược nhỉnh hơn vài phần trăm số trùng, mức đó không thể bù khoản lỗ ~2/3 giá vé. Điều duy nhất bạn thực sự kiểm soát được là ngân sách.',
     ];
     document.getElementById('insTips').innerHTML = tips.map(t => `<li>${t}</li>`).join('');
 }
@@ -91,7 +91,7 @@ function renderEvaluation(report) {
     summary.innerHTML = [
         `Kiểm tra walk-forward trên <strong>${esc(report.test_draws)}</strong> kỳ gần nhất (tổng ${esc(report.total_draws.toLocaleString('vi-VN'))} kỳ thật): mỗi kỳ, mô hình chỉ được thấy các kỳ trước đó; huấn luyện lại sau mỗi ${esc(report.retrain_every)} kỳ; mỗi vé ${esc(report.ticket_size)} số.`,
         `"Chọn mô hình tốt nhất": ở nửa đầu, <strong>${esc(STRATEGY_LABELS[sel.chosen] || sel.chosen)}</strong> dẫn đầu (TB ${esc(sel.selection_mean.toFixed(3))}); sang nửa sau chưa từng thấy nó đạt ${esc(sel.holdout_mean.toFixed(3))} so với may rủi ${esc(report.expected_matches.toFixed(3))} (p=${esc(sel.holdout_p_value.toFixed(3))}).`,
-        `Dữ liệu có ngẫu nhiên không? Tần suất các số đều nhau: chi-square p=${esc(u.p_value.toFixed(3))} (số ra nhiều nhất ${esc(u.hottest.number)}: ${esc(u.hottest.count)} lần, ít nhất ${esc(u.coldest.number)}: ${esc(u.coldest.count)} lần, kỳ vọng ${esc(u.expected_count)}). Số của kỳ trước lặp lại ở kỳ sau: p=${esc(rep.p_value.toFixed(3))}.`,
-        `p-value &lt; ${SIGNIFICANCE} mới được coi là khác may rủi; với nhiều chiến lược cùng lúc, thỉnh thoảng sẽ có kết quả "đẹp" thuần do ngẫu nhiên — vì vậy chỉ tin kết quả ở nửa sau (holdout).`,
+        `Dữ liệu có ngẫu nhiên không? ${u.p_value < SIGNIFICANCE ? 'Có dấu hiệu tần suất các số không đều' : 'Không có bằng chứng tần suất các số bị lệch'}: chi-square p=${esc(u.p_value.toFixed(3))} (số ra nhiều nhất ${esc(u.hottest.number)}: ${esc(u.hottest.count)} lần, ít nhất ${esc(u.coldest.number)}: ${esc(u.coldest.count)} lần, kỳ vọng ${esc(u.expected_count)}). Số của kỳ trước lặp lại ở kỳ sau: p=${esc(rep.p_value.toFixed(3))}.`,
+        `p-value &lt; ${SIGNIFICANCE} mới được coi là khác may rủi. Trang này chạy khoảng 25 kiểm định (7 chiến lược × 4 loại hình), nên trung bình sẽ có ~1 kết quả "đạt" thuần do ngẫu nhiên. Một tín hiệu chỉ đáng tin khi vượt cả nửa sau (holdout) và tiếp tục lặp lại khi có thêm kỳ quay mới.`,
     ].map(t => `<p style="margin-bottom:8px">${t}</p>`).join('');
 }

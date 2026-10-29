@@ -44,11 +44,11 @@ Walk-forward test on the last 300 real draws per game, each model seeing only ea
 | Strategy | Power 6/55 | Mega 6/45 | Power 5/35 |
 |---|---|---|---|
 | Chance (theory) | 0.654 | 0.800 | 0.714 |
-| LSTM | 0.673 (p=0.66) | 0.777 (p=0.61) | 0.713 (p=0.98) |
-| Random Forest + GB | 0.667 (p=0.77) | 0.813 (p=0.77) | 0.703 (p=0.80) |
-| Statistical | 0.647 (p=0.85) | 0.787 (p=0.77) | 0.780 (p=0.12) |
+| LSTM | 0.643 (p=0.79) | 0.763 (p=0.42) | 0.697 (p=0.68) |
+| Random Forest + GB | 0.703 (p=0.25) | 0.847 (p=0.30) | 0.640 (p=0.08) |
+| Statistical | 0.647 (p=0.85) | 0.780 (p=0.66) | 0.800 (p=0.04) |
 
-Mean matched numbers per ticket. No strategy differs from chance, and the best strategy on the first half falls back to chance on the second. With live jackpots, a 10,000đ ticket is worth about 3,100–3,300đ in expectation after tax and jackpot sharing.
+Mean matched numbers per ticket, models retrained every 100 draws. The best strategy on the first half of Power 6/55 and Mega 6/45 falls back to chance (or below) on the second half. The one exception is the statistical strategy on Power 5/35, a game that started in 06/2025 (p=0.04, holdout p=0.04). That is roughly the one false positive expected from ~25 tests, and ML results shift between runs with different retrain intervals, so treat it as a signal to re-check as draws accumulate, not as skill. With live jackpots, a 10,000đ ticket is worth about 3,100–3,300đ in expectation after tax and jackpot sharing.
 
 ## Models
 
