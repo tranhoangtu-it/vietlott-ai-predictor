@@ -560,6 +560,12 @@ body {
 /* ============================================
    History Table
    ============================================ */
+/* Wide tables scroll inside the card instead of being clipped by .card's overflow:hidden */
+.history-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
 .history-table table {
     width: 100%;
     border-collapse: collapse;
@@ -570,6 +576,13 @@ body {
     padding: 12px 16px;
     text-align: left;
     border-bottom: 1px solid var(--border);
+}
+
+@media (max-width: 600px) {
+    .history-table th,
+    .history-table td {
+        padding: 8px 10px;
+    }
 }
 
 .history-table th {

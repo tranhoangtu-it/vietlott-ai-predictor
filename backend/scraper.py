@@ -69,7 +69,7 @@ GAME_CONFIG = {
         'digit_game': False,
     },
     'power535': {
-        'name': 'Power 5/35',
+        'name': 'Lotto 5/35',
         'max_number': 35,
         'pick_count': 5,
         'has_power': True,
