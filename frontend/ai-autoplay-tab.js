@@ -32,9 +32,11 @@ async function loadAutoplay() {
             if (el) el.textContent = '--';
         });
         document.getElementById('apStrategy').textContent = '--';
+        document.getElementById('apBaselineCard').hidden = true;
         return;
     }
     renderAutoplaySummary(data);
+    renderBaselineComparison(data);
 
     const pp = 15; // plays per page
     const plays = data.plays.slice().reverse(); // newest first
@@ -61,6 +63,39 @@ function renderAutoplaySummary(data) {
     document.getElementById('apWinRate').textContent = data.win_rate + '%';
     document.getElementById('apBestMatch').textContent = data.best_match || 0;
     document.getElementById('apStrategy').textContent = 'Statistical AI';
+}
+
+// Side-by-side AI vs seeded random ticket; hidden for older JSON without `baseline`
+function renderBaselineComparison(data) {
+    const card = document.getElementById('apBaselineCard');
+    const base = data.baseline;
+    if (!base) { card.hidden = true; return; }
+    card.hidden = false;
+
+    const signed = (v, fmt) => (v >= 0 ? '+' : '') + fmt(v);
+    const color = v => v >= 0 ? '#10b981' : '#ef4444';
+    const rows = [
+        ['Lợi nhuận', data.profit, base.profit, v => signed(v, formatVND), true],
+        ['ROI', data.roi, base.roi, v => signed(v, x => x + '%'), true],
+        ['Tỷ lệ thắng', data.win_rate, base.win_rate, v => v + '%', false],
+        ['Trùng cao nhất', data.best_match, base.best_match, v => String(v ?? 0), false],
+    ];
+
+    let html = `<div class="history-table"><table><thead><tr>
+        <th>Chỉ số</th><th>AI</th><th>Ngẫu nhiên</th>
+    </tr></thead><tbody>`;
+    rows.forEach(([label, ai, rnd, fmt, colored]) => {
+        const style = v => colored ? `color:${color(v)};font-weight:600` : '';
+        html += `<tr><td>${esc(label)}</td>
+            <td style="font-family:'JetBrains Mono',monospace;${style(ai)}">${esc(fmt(ai))}</td>
+            <td style="font-family:'JetBrains Mono',monospace;${style(rnd)}">${esc(fmt(rnd))}</td></tr>`;
+    });
+    document.getElementById('apBaseline').innerHTML = html + '</tbody></table></div>';
+
+    const diff = data.roi - base.roi;
+    document.getElementById('apBaselineVerdict').textContent =
+        `Trên ${data.total_plays} kỳ, ROI của AI ${diff >= 0 ? 'cao hơn' : 'thấp hơn'} chọn ngẫu nhiên ${Math.abs(diff).toFixed(2)} điểm %. ` +
+        'Chênh lệch nhỏ trên vài trăm kỳ chủ yếu là do may rủi, không phải bằng chứng AI dự đoán được.';
 }
 
 function renderAutoplayTable(plays) {

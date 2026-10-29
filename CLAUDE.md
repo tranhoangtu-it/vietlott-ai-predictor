@@ -13,7 +13,8 @@ vietvudanh/vietlott-data (GitHub, daily JSONL)
   └─ backend/scraper.py        clone/pull → parse per game → data/<game>.json, game_config.json
        └─ backend/ai_engine.py  LSTM (PyTorch) + RandomForest + Statistical + DigitPredictor
             │                   → EnsemblePredictor → data/predictions.json, <game>_analysis.json
-            └─ backend/ai_autoplay_engine.py  backtest N plays vs real draws → <game>_autoplay.json
+            └─ backend/ai_autoplay_engine.py  backtest N plays vs real draws + seeded random-pick
+                                              baseline → <game>_autoplay.json (scoring: backtest_scoring.py)
 build.py   runs the 3 steps above, copies data (history trimmed to 1000) + frontend/ → dist/
 frontend/  static vanilla JS dashboard; reads ./data/*.json (DATA_BASE in app.js)
 backend/app.py  optional Flask dev server: serves frontend + /api/* (status, collect-data, train,
@@ -28,9 +29,10 @@ Games (`GAME_CONFIG` in `backend/scraper.py`): `power655`, `mega645`, `max3d`, `
 pip install -r requirements.txt     # CI installs CPU-only torch separately
 python build.py                     # full pipeline → dist/ (static site)
 python backend/app.py               # dev server at http://localhost:5000 (auto-collects/trains on first run)
+python -m unittest discover tests   # stdlib unittest; no torch/numpy needed (runs in CI before build)
 ```
 
-No test suite or linter is configured.
+Tests stub `scraper`/`ai_engine` via `sys.modules`; keep scoring logic in `backend/backtest_scoring.py` (pure stdlib) so it stays testable. No linter is configured.
 
 ## Deployment
 
@@ -42,7 +44,7 @@ No test suite or linter is configured.
 - `scraper.py` clones into `/tmp/vietlott-data` (POSIX path); on Windows use Git Bash/WSL or adjust.
 - `data/`, `dist/`, `models/` are build outputs (gitignored) — never commit them.
 - `frontend/ai-autoplay-tab.js` depends on globals from `app.js` (`DATA_BASE`, `currentGame`, `fetchJSON`, `isDigitGame`, `showToast`); load order in `index.html` matters.
-- Adding a game: update `GAME_FILES` + `GAME_CONFIG` + a `parse_<game>` in `scraper.py`, prize table in `ai_autoplay_engine.py`, and frontend game selector.
+- Adding a game: update `GAME_FILES` + `GAME_CONFIG` + a `parse_<game>` in `scraper.py`, prize table in `backtest_scoring.py` (and `PRIZE_TABLE` in `frontend/app.js`), and frontend game selector.
 
 ## Marketing context
 
