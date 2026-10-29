@@ -400,7 +400,7 @@ class EnsemblePredictor:
         filepath = os.path.join(DATA_DIR, f'{self.game_type}.json')
         if not os.path.exists(filepath):
             return []
-        with open(filepath, 'r') as f:
+        with open(filepath, 'r', encoding='utf-8') as f:
             data = json.load(f)
 
         draws = []
@@ -437,7 +437,7 @@ class EnsemblePredictor:
             print(f"  ✓ Top numbers: {[x['number'] for x in analysis['top_numbers'][:5]]}")
 
             analysis_path = os.path.join(DATA_DIR, f'{self.game_type}_analysis.json')
-            with open(analysis_path, 'w') as f:
+            with open(analysis_path, 'w', encoding='utf-8') as f:
                 json.dump(analysis, f, ensure_ascii=False, indent=2, default=str)
         else:
             # Limit training data for speed (bingo18 has 83k+ draws, use more)
@@ -463,7 +463,7 @@ class EnsemblePredictor:
             print(f"  ✓ Hot: {analysis['hot_numbers'][:8]}")
 
             analysis_path = os.path.join(DATA_DIR, f'{self.game_type}_analysis.json')
-            with open(analysis_path, 'w') as f:
+            with open(analysis_path, 'w', encoding='utf-8') as f:
                 json.dump(analysis, f, ensure_ascii=False, indent=2, default=str)
 
         return True
