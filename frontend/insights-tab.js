@@ -10,13 +10,15 @@ const STRATEGY_LABELS = {
     random_forest: 'Random Forest + GB', lstm: 'LSTM',
 };
 const SIGNIFICANCE = 0.05;
+const EVALUATED_GAMES = ['power655', 'mega645', 'power535', 'keno']; // GAME_SPECS in model_evaluation.py
 
 let economicsData = null;
 
 async function loadInsights() {
     if (!economicsData) economicsData = await fetchJSON(`${DATA_BASE}/economics.json`);
     renderEconomics(economicsData);
-    renderEvaluation(await fetchJSON(`${DATA_BASE}/${currentGame}_evaluation.json`));
+    renderEvaluation(EVALUATED_GAMES.includes(currentGame)
+        ? await fetchJSON(`${DATA_BASE}/${currentGame}_evaluation.json`) : null);
 }
 
 function formatBigVND(amount) {
