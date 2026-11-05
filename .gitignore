@@ -21,3 +21,15 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local tooling
+.venv/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Dev data symlink (served by Flask /data route instead)
+frontend/data

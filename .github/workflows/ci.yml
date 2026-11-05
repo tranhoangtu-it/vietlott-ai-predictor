@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:   # pushes to main run this through build-deploy.yml (quality gate before deploy)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  TORCH_INDEX: https://download.pytorch.org/whl/cpu
+
+jobs:
+  lint:
+    name: Lint & static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install linters
+        run: pip install ruff==0.17.3 bandit==1.9.4
+      - name: Ruff (lint)
+        run: ruff check --output-format=github .
+      - name: Ruff (format)
+        run: ruff format --check .
+      - name: Bandit (security lint)
+        run: bandit -q -r backend build.py -ll
+
+  test:
+    name: Tests, types & coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: |
+          pip install torch==2.15.0 --index-url "$TORCH_INDEX"
+          pip install -r requirements-dev.txt
+      - name: Mypy
+        run: mypy backend build.py --ignore-missing-imports
+      - name: Pytest (coverage gate 80%)
+        run: pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=80
+      - name: Dependency audit
+        run: pip-audit -r requirements.txt --progress-spinner off
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 7
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build image
+        run: docker build -t vietlott-ai:ci .
+      - name: Smoke test (health + non-root)
+        run: |
+          docker run -d --name app -p 8000:8000 vietlott-ai:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/healthz
+          test "$(docker exec app id -u)" = "10001"
+          docker logs app
+          docker rm -f app

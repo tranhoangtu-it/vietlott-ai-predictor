@@ -1,0 +1,47 @@
+[project]
+name = "vietlott-ai-predictor"
+version = "2.0.0"
+description = "Educational Vietlott lottery analysis: LSTM, Random Forest and statistical models with a static dashboard"
+license = "MIT"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = [".venv", "dist", "data", ".claude"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "C90", "PL", "N"]
+ignore = [
+    "PLR0913", # many-argument constructors mirror the model hyper-parameters
+    "PLR2004", # magic values are domain constants (draw sizes, prize tiers)
+    "S101",    # assert used for type narrowing
+    "N812",    # torch.nn import alias
+    "PLC0415", # deliberate lazy imports keep torch/sklearn out of CLI start-up
+    "RUF001",  # Vietnamese text in strings
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "N802", "SIM117"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: trains real models (LSTM/RF); deselect with -m 'not slow'",
+]
+filterwarnings = ["error::DeprecationWarning:backend.*"]
+
+[tool.coverage.run]
+source = ["backend", "build"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ['if __name__ == "__main__":', "if __package__ in"]

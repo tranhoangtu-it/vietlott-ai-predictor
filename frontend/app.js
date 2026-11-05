@@ -219,19 +219,19 @@ function renderHotCold(a) {
     const c = document.getElementById('hotCold');
     if (!a) return;
     let html = '';
-    if (a.hot_numbers) html += `<div class="hot-cold-section"><h3><i class="fas fa-fire" style="color:#ef4444"></i> Số nóng</h3><div class="balls-wrap">${a.hot_numbers.slice(0,10).map(n=>`<span class="ball ball-sm hot">${n}</span>`).join('')}</div></div>`;
-    if (a.cold_numbers) html += `<div class="hot-cold-section"><h3><i class="fas fa-snowflake" style="color:#06b6d4"></i> Số lạnh</h3><div class="balls-wrap">${a.cold_numbers.slice(0,10).map(n=>`<span class="ball ball-sm cold">${n}</span>`).join('')}</div></div>`;
-    if (a.overdue_numbers?.length) html += `<div class="hot-cold-section"><h3><i class="fas fa-clock" style="color:#8b5cf6"></i> Lâu chưa ra</h3><div class="balls-wrap">${a.overdue_numbers.slice(0,15).map(n=>`<span class="ball ball-sm overdue">${n}</span>`).join('')}</div></div>`;
+    if (a.hot_numbers) html += `<div class="hot-cold-section"><h3><i class="fas fa-fire" style="color:#ef4444"></i> Số nóng</h3><div class="balls-wrap">${a.hot_numbers.slice(0,10).map(n=>`<span class="ball ball-sm hot">${esc(n)}</span>`).join('')}</div></div>`;
+    if (a.cold_numbers) html += `<div class="hot-cold-section"><h3><i class="fas fa-snowflake" style="color:#06b6d4"></i> Số lạnh</h3><div class="balls-wrap">${a.cold_numbers.slice(0,10).map(n=>`<span class="ball ball-sm cold">${esc(n)}</span>`).join('')}</div></div>`;
+    if (a.overdue_numbers?.length) html += `<div class="hot-cold-section"><h3><i class="fas fa-clock" style="color:#8b5cf6"></i> Lâu chưa ra</h3><div class="balls-wrap">${a.overdue_numbers.slice(0,15).map(n=>`<span class="ball ball-sm overdue">${esc(n)}</span>`).join('')}</div></div>`;
     c.innerHTML = html;
 }
 
 function renderDigitAnalysisDashboard(a) {
     const hc = document.getElementById('hotCold');
     if (a.top_numbers) {
-        hc.innerHTML = `<div class="hot-cold-section"><h3><i class="fas fa-fire" style="color:#ef4444"></i> Số xuất hiện nhiều nhất</h3><div class="balls-wrap">${a.top_numbers.slice(0,12).map(x=>`<span class="ball ball-sm hot">${x.number}</span>`).join('')}</div></div>`;
+        hc.innerHTML = `<div class="hot-cold-section"><h3><i class="fas fa-fire" style="color:#ef4444"></i> Số xuất hiện nhiều nhất</h3><div class="balls-wrap">${a.top_numbers.slice(0,12).map(x=>`<span class="ball ball-sm hot">${esc(x.number)}</span>`).join('')}</div></div>`;
     }
     document.getElementById('frequencyChart').innerHTML = a.digit_frequency
-        ? `<div style="padding:12px"><h4 style="margin-bottom:12px">Tần suất chữ số theo vị trí</h4>${Object.entries(a.digit_frequency).map(([pos,freq])=>`<div style="margin-bottom:16px"><strong>Vị trí ${parseInt(pos)+1}:</strong> ${Object.entries(freq).slice(0,10).map(([d,c])=>`<span class="ball ball-sm" style="width:32px;height:32px;font-size:0.75rem">${d}<small style="font-size:0.55rem;display:block">${c}</small></span>`).join('')}</div>`).join('')}</div>`
+        ? `<div style="padding:12px"><h4 style="margin-bottom:12px">Tần suất chữ số theo vị trí</h4>${Object.entries(a.digit_frequency).map(([pos,freq])=>`<div style="margin-bottom:16px"><strong>Vị trí ${parseInt(pos)+1}:</strong> ${Object.entries(freq).slice(0,10).map(([d,c])=>`<span class="ball ball-sm" style="width:32px;height:32px;font-size:0.75rem">${esc(d)}<small style="font-size:0.55rem;display:block">${esc(c)}</small></span>`).join('')}</div>`).join('')}</div>`
         : '';
 }
 
@@ -250,7 +250,7 @@ function renderFrequencyChart(a) {
         const isHot = a.hot_numbers?.includes(n);
         const isCold = a.cold_numbers?.includes(n);
         const clr = isHot ? 'linear-gradient(90deg,#ef4444,#f97316)' : isCold ? 'linear-gradient(90deg,#06b6d4,#3b82f6)' : 'linear-gradient(90deg,#6366f1,#8b5cf6)';
-        html += `<div class="freq-bar-row"><span class="freq-bar-label">${n}</span><div class="freq-bar-track"><div class="freq-bar-fill" style="width:${pct}%;background:${clr}"></div></div><span class="freq-bar-value">${cnt} (${freq[n].percentage}%)</span></div>`;
+        html += `<div class="freq-bar-row"><span class="freq-bar-label">${esc(n)}</span><div class="freq-bar-track"><div class="freq-bar-fill" style="width:${pct}%;background:${clr}"></div></div><span class="freq-bar-value">${esc(cnt)} (${esc(freq[n].percentage)}%)</span></div>`;
     });
     c.innerHTML = html + '</div>';
 }
@@ -349,10 +349,10 @@ async function loadAnalysis() {
 }
 
 function renderDigitAnalysisPage(a) {
-    document.getElementById('oddEvenChart').innerHTML = a.digit_frequency ? `<div style="padding:12px"><h4>Tần suất chữ số theo vị trí</h4>${Object.entries(a.digit_frequency).map(([p,f])=>`<div style="margin:12px 0"><strong>Vị trí ${parseInt(p)+1}:</strong><div class="balls-wrap" style="margin-top:6px">${Object.entries(f).slice(0,10).map(([d,c])=>`<span class="ball ball-sm">${d}<small style="font-size:0.6rem;display:block;opacity:0.7">${c}</small></span>`).join('')}</div></div>`).join('')}</div>` : '';
-    document.getElementById('decadeChart').innerHTML = a.top_numbers ? `<div style="padding:12px"><h4>Top 20 số xuất hiện nhiều nhất</h4><div class="balls-wrap" style="margin-top:8px">${a.top_numbers.slice(0,20).map(x=>`<span class="ball ball-sm hot">${x.number} <small style="font-size:0.55rem;display:block">${x.count}x</small></span>`).join('')}</div></div>` : '';
+    document.getElementById('oddEvenChart').innerHTML = a.digit_frequency ? `<div style="padding:12px"><h4>Tần suất chữ số theo vị trí</h4>${Object.entries(a.digit_frequency).map(([p,f])=>`<div style="margin:12px 0"><strong>Vị trí ${parseInt(p)+1}:</strong><div class="balls-wrap" style="margin-top:6px">${Object.entries(f).slice(0,10).map(([d,c])=>`<span class="ball ball-sm">${esc(d)}<small style="font-size:0.6rem;display:block;opacity:0.7">${esc(c)}</small></span>`).join('')}</div></div>`).join('')}</div>` : '';
+    document.getElementById('decadeChart').innerHTML = a.top_numbers ? `<div style="padding:12px"><h4>Top 20 số xuất hiện nhiều nhất</h4><div class="balls-wrap" style="margin-top:8px">${a.top_numbers.slice(0,20).map(x=>`<span class="ball ball-sm hot">${esc(x.number)} <small style="font-size:0.55rem;display:block">${esc(x.count)}x</small></span>`).join('')}</div></div>` : '';
     document.getElementById('pairsTable').innerHTML = '';
-    document.getElementById('sumStats').innerHTML = a.digit_sum ? `<div class="sum-stat-item"><div class="value">${a.digit_sum.mean}</div><div class="label">TB tổng chữ số</div></div><div class="sum-stat-item"><div class="value">${a.digit_sum.std}</div><div class="label">Độ lệch chuẩn</div></div>` : '';
+    document.getElementById('sumStats').innerHTML = a.digit_sum ? `<div class="sum-stat-item"><div class="value">${esc(a.digit_sum.mean)}</div><div class="label">TB tổng chữ số</div></div><div class="sum-stat-item"><div class="value">${esc(a.digit_sum.std)}</div><div class="label">Độ lệch chuẩn</div></div>` : '';
     document.getElementById('overdueNumbers').innerHTML = '';
 }
 
@@ -361,7 +361,7 @@ function renderOddEvenChart(a) {
     if (!a.odd_even) return;
     let html = '<div style="display:flex;flex-direction:column;gap:8px;padding:10px">';
     Object.entries(a.odd_even).forEach(([o, pct]) => {
-        html += `<div style="display:flex;align-items:center;gap:12px"><span style="width:80px;font-size:0.85rem;color:var(--text-muted)">${o}L/${6-parseInt(o)}C</span><div style="flex:1;height:28px;background:rgba(255,255,255,0.05);border-radius:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--gradient-1);border-radius:6px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px"><span style="font-size:0.75rem;font-weight:600;color:white">${pct}%</span></div></div></div>`;
+        html += `<div style="display:flex;align-items:center;gap:12px"><span style="width:80px;font-size:0.85rem;color:var(--text-muted)">${esc(o)}L/${esc(6-parseInt(o))}C</span><div style="flex:1;height:28px;background:rgba(255,255,255,0.05);border-radius:6px;overflow:hidden"><div style="height:100%;width:${Number(pct) || 0}%;background:var(--gradient-1);border-radius:6px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px"><span style="font-size:0.75rem;font-weight:600;color:white">${esc(pct)}%</span></div></div></div>`;
     });
     c.innerHTML = html + '</div>';
 }
@@ -373,7 +373,7 @@ function renderDecadeChart(a) {
     let html = '<div style="display:flex;flex-direction:column;gap:8px;padding:10px">';
     Object.entries(a.decade_distribution).forEach(([r, cnt]) => {
         const pct = max > 0 ? cnt/max*100 : 0;
-        html += `<div style="display:flex;align-items:center;gap:12px"><span style="width:60px;font-size:0.85rem;color:var(--text-muted);text-align:right">${r}</span><div style="flex:1;height:28px;background:rgba(255,255,255,0.05);border-radius:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--gradient-3);border-radius:6px;display:flex;align-items:center;padding-left:8px"><span style="font-size:0.75rem;font-weight:600;color:white">${cnt}</span></div></div></div>`;
+        html += `<div style="display:flex;align-items:center;gap:12px"><span style="width:60px;font-size:0.85rem;color:var(--text-muted);text-align:right">${esc(r)}</span><div style="flex:1;height:28px;background:rgba(255,255,255,0.05);border-radius:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--gradient-3);border-radius:6px;display:flex;align-items:center;padding-left:8px"><span style="font-size:0.75rem;font-weight:600;color:white">${esc(cnt)}</span></div></div></div>`;
     });
     c.innerHTML = html + '</div>';
 }
@@ -381,20 +381,20 @@ function renderDecadeChart(a) {
 function renderPairs(a) {
     const c = document.getElementById('pairsTable');
     if (!a.pairs) return;
-    c.innerHTML = a.pairs.slice(0,15).map(p=>`<div class="pair-item"><div class="pair-numbers">${p.pair[0]} - ${p.pair[1]}</div><div class="pair-count">${p.count} lần</div></div>`).join('');
+    c.innerHTML = a.pairs.slice(0,15).map(p=>`<div class="pair-item"><div class="pair-numbers">${esc(p.pair[0])} - ${esc(p.pair[1])}</div><div class="pair-count">${esc(p.count)} lần</div></div>`).join('');
 }
 
 function renderSumStats(a) {
     const c = document.getElementById('sumStats');
     if (!a.sum_range) return;
     const s = a.sum_range;
-    c.innerHTML = `<div class="sum-stat-item"><div class="value">${s.mean}</div><div class="label">Trung bình</div></div><div class="sum-stat-item"><div class="value">${s.median}</div><div class="label">Trung vị</div></div><div class="sum-stat-item"><div class="value">${s.std}</div><div class="label">Độ lệch chuẩn</div></div><div class="sum-stat-item"><div class="value">${s.min}</div><div class="label">Min</div></div><div class="sum-stat-item"><div class="value">${s.max}</div><div class="label">Max</div></div>`;
+    c.innerHTML = `<div class="sum-stat-item"><div class="value">${esc(s.mean)}</div><div class="label">Trung bình</div></div><div class="sum-stat-item"><div class="value">${esc(s.median)}</div><div class="label">Trung vị</div></div><div class="sum-stat-item"><div class="value">${esc(s.std)}</div><div class="label">Độ lệch chuẩn</div></div><div class="sum-stat-item"><div class="value">${esc(s.min)}</div><div class="label">Min</div></div><div class="sum-stat-item"><div class="value">${esc(s.max)}</div><div class="label">Max</div></div>`;
 }
 
 function renderOverdueNumbers(a) {
     const c = document.getElementById('overdueNumbers');
     if (!a.overdue_numbers) return;
-    c.innerHTML = a.overdue_numbers.map(n=>`<span class="ball ball-sm overdue">${n}</span>`).join('');
+    c.innerHTML = a.overdue_numbers.map(n=>`<span class="ball ball-sm overdue">${esc(n)}</span>`).join('');
 }
 
 // ============================================

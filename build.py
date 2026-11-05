@@ -1,75 +1,78 @@
 #!/usr/bin/env python3
+"""Build the static site: collect data, train models, backtest, export to ``dist/``.
+
+Exit codes: 0 success, 1 pipeline failure, 2 configuration error, 130 interrupted.
+Each step is idempotent; ``--skip-*`` flags let operators re-run a single stage.
 """
-Build script: Generates static site with pre-computed predictions for all Vietlott games.
-"""
-import json, os, shutil, sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'backend'))
-from scraper import collect_all_data, load_data, DATA_DIR, GAME_CONFIG
-from ai_engine import train_and_predict_all
-from ai_autoplay_engine import generate_all_autoplay
+from __future__ import annotations
 
-BUILD_DIR = os.path.join(os.path.dirname(__file__), 'dist')
-FRONTEND_DIR = os.path.join(os.path.dirname(__file__), 'frontend')
+import argparse
+import logging
+import sys
+import time
+from collections.abc import Callable
+from typing import Any
 
+from backend.config import Settings, load_settings
+from backend.errors import ConfigError, VietlottError
+from backend.logging_setup import configure_logging
 
-def build():
-    print("=" * 60)
-    print("  VIETLOTT AI PREDICTOR - STATIC BUILD")
-    print("=" * 60)
-
-    print("\n[1/5] Collecting data...")
-    collect_all_data()
-
-    print("\n[2/5] Training AI models & generating predictions...")
-    train_and_predict_all()
-
-    print("\n[3/5] Generating AI Auto-Play backtests...")
-    generate_all_autoplay(n_plays=200)
-
-    print("\n[4/5] Preparing static data...")
-    os.makedirs(BUILD_DIR, exist_ok=True)
-    data_out = os.path.join(BUILD_DIR, 'data')
-    os.makedirs(data_out, exist_ok=True)
-
-    # Copy predictions
-    for fname in ['predictions.json', 'game_config.json']:
-        src = os.path.join(DATA_DIR, fname)
-        if os.path.exists(src):
-            shutil.copy2(src, os.path.join(data_out, fname))
-
-    # Per-game files (trim large datasets for static site performance)
-    MAX_HISTORY = 1000
-    for game_type in GAME_CONFIG:
-        gd = load_data(f'{game_type}.json')
-        if gd:
-            history = list(reversed(gd))[:MAX_HISTORY]
-            with open(os.path.join(data_out, f'{game_type}_history.json'), 'w') as f:
-                json.dump(history, f, ensure_ascii=False)
-        for suffix in ['_analysis.json', '_autoplay.json']:
-            fpath = os.path.join(DATA_DIR, f'{game_type}{suffix}')
-            if os.path.exists(fpath):
-                shutil.copy2(fpath, os.path.join(data_out, f'{game_type}{suffix}'))
-
-    # Copy frontend
-    print("\n[5/5] Building static site...")
-    for item in os.listdir(FRONTEND_DIR):
-        src = os.path.join(FRONTEND_DIR, item)
-        dst = os.path.join(BUILD_DIR, item)
-        if os.path.isfile(src):
-            shutil.copy2(src, dst)
-        elif os.path.isdir(src):
-            shutil.copytree(src, dst, dirs_exist_ok=True)
-
-    # Marker file for static hosting (no Jekyll processing)
-    with open(os.path.join(BUILD_DIR, '.nojekyll'), 'w'):
-        pass
-
-    total_files = sum(len(f) for _, _, f in os.walk(BUILD_DIR))
-    print(f"\n{'=' * 60}")
-    print(f"  BUILD COMPLETE! ({total_files} files in dist/)")
-    print(f"{'=' * 60}")
+logger = logging.getLogger("build")
 
 
-if __name__ == '__main__':
-    build()
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Vietlott AI Predictor - static build")
+    parser.add_argument("--skip-collect", action="store_true", help="reuse existing data/ instead of pulling upstream")
+    parser.add_argument("--skip-train", action="store_true", help="reuse existing predictions.json")
+    parser.add_argument("--skip-autoplay", action="store_true", help="reuse existing *_autoplay.json backtests")
+    parser.add_argument("--skip-site", action="store_true", help="do not assemble dist/ (data pipeline only)")
+    return parser.parse_args(argv)
+
+
+def _step(name: str, action: Callable[[], Any]) -> None:
+    logger.info("step started", extra={"step": name})
+    started = time.perf_counter()
+    action()
+    logger.info("step finished", extra={"step": name, "duration_s": round(time.perf_counter() - started, 1)})
+
+
+def build(settings: Settings, args: argparse.Namespace) -> None:
+    # Heavy imports (torch, sklearn) are deferred so ``--help`` and config errors stay fast.
+    from backend.ai_autoplay_engine import generate_all_autoplay
+    from backend.ai_engine import train_and_predict_all
+    from backend.scraper import collect_all_data
+    from backend.static_export import build_site
+
+    if not args.skip_collect:
+        _step("collect", lambda: collect_all_data(settings))
+    if not args.skip_train:
+        _step("train", lambda: train_and_predict_all(settings))
+    if not args.skip_autoplay:
+        _step("autoplay", lambda: generate_all_autoplay(settings=settings))
+    if not args.skip_site:
+        _step("site", lambda: build_site(settings))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        sys.stderr.write(f"Configuration error: {exc}\n")
+        return 2
+    configure_logging(settings.log_level, settings.log_format)
+    try:
+        build(settings, args)
+    except KeyboardInterrupt:
+        logger.warning("build interrupted")
+        return 130
+    except VietlottError:
+        logger.exception("build failed")
+        return 1
+    logger.info("build complete", extra={"dist": str(settings.dist_dir)})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
