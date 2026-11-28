@@ -3,6 +3,8 @@ name: Build & Deploy Vietlott AI Predictor
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
   # Run 2x/day to stay within GitHub Actions free tier (2000 min/month)
   # 2 runs × ~19min × 30 days = ~1,140 min/month
@@ -13,11 +15,33 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: "deploy"
+  group: "deploy-${{ github.ref }}"
   cancel-in-progress: false
 
 jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install core dependencies
+        run: |
+          pip install --upgrade pip
+          pip install flask flask-cors numpy pandas scikit-learn requests beautifulsoup4
+
+      - name: Run unit tests
+        run: python -m unittest discover tests -v
+
   build-and-deploy:
+    needs: unit-tests
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,13 +62,21 @@ jobs:
           pip install flask flask-cors numpy pandas scikit-learn requests beautifulsoup4
           pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-      - name: Run unit tests
-        run: python -m unittest discover tests
+      - name: Run unit tests (full ML deps)
+        run: python -m unittest discover tests -v
 
       - name: Collect data & train AI models
         run: python build.py
 
+      - name: Upload built dashboard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietlott-ai-dist
+          path: dist/
+          retention-days: 14
+
       - name: Setup Wrangler OAuth
+        if: secrets.CLOUDFLARE_REFRESH_TOKEN != ''
         run: |
           mkdir -p "$HOME/.wrangler/config"
           cat > "$HOME/.wrangler/config/default.toml" <<EOF
@@ -57,6 +89,13 @@ jobs:
           CF_REFRESH_TOKEN: ${{ secrets.CLOUDFLARE_REFRESH_TOKEN }}
 
       - name: Deploy to Cloudflare Pages
+        id: cf_deploy
+        if: secrets.CLOUDFLARE_REFRESH_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != ''
+        continue-on-error: true
         run: npx wrangler@latest pages deploy dist --project-name=vietlott-ai
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Warn if Cloudflare deploy skipped or expired
+        if: steps.cf_deploy.outcome == 'failure' || secrets.CLOUDFLARE_REFRESH_TOKEN == ''
+        run: echo "::warning::Cloudflare Pages deploy skipped or OAuth token expired; dist artifact is uploaded."

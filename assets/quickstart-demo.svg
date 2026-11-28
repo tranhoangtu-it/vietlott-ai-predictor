@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 380" width="840" height="380" role="img" aria-label="Vietlott AI Predictor Walk-Forward Evaluation and Ticket Economics">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="100%" stop-color="#3fb950"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="380" rx="14" fill="url(#bg)" stroke="#30363d" stroke-width="1.5"/>
+  <circle cx="28" cy="24" r="6" fill="#ff5f56"/>
+  <circle cx="48" cy="24" r="6" fill="#ffbd2e"/>
+  <circle cx="68" cy="24" r="6" fill="#27c93f"/>
+  <text x="92" y="29" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">vietlott-ai-predictor · walk-forward lab &amp; ticket economics</text>
+  <line x1="16" y1="44" x2="824" y2="44" stroke="#21262d" stroke-width="1"/>
+
+  <text x="28" y="72" fill="#58a6ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="bold">$ python -m unittest discover tests &amp;&amp; python build.py</text>
+  <text x="28" y="96" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">Ran 47 tests in 0.02s — OK (hypergeometric, z-test, EV, fixed-odds, scraper)</text>
+
+  <rect x="28" y="114" width="380" height="236" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="46" y="140" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="bold">Walk-Forward vs Random Chance (300 draws)</text>
+  <text x="46" y="168" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Strategy          Power 6/55   Mega 6/45    5/35</text>
+  <line x1="46" y1="178" x2="390" y2="178" stroke="#21262d" stroke-width="1"/>
+  <text x="46" y="202" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Chance (theory)      0.654       0.800     0.714</text>
+  <text x="46" y="230" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">LSTM                 0.643       0.763     0.697</text>
+  <text x="46" y="258" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Random Forest + GB   0.703       0.847     0.640</text>
+  <text x="46" y="286" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Statistical          0.647       0.780     0.800</text>
+  <rect x="46" y="306" width="344" height="30" rx="6" fill="#1f2937"/>
+  <text x="58" y="325" fill="#d29922" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Honest baseline: models track chance expectation</text>
+
+  <rect x="432" y="114" width="380" height="236" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="450" y="140" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="bold">Ticket Expected Value per 10,000 VND</text>
+  <text x="450" y="172" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Keno (level 10)  57.8%</text>
+  <rect x="630" y="160" width="160" height="12" rx="4" fill="#21262d"/>
+  <rect x="630" y="160" width="92" height="12" rx="4" fill="url(#accent)"/>
+  <text x="450" y="206" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Bingo18 (best)   56.9%</text>
+  <rect x="630" y="194" width="160" height="12" rx="4" fill="#21262d"/>
+  <rect x="630" y="194" width="91" height="12" rx="4" fill="url(#accent)"/>
+  <text x="450" y="240" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Max 3D           54.5%</text>
+  <rect x="630" y="228" width="160" height="12" rx="4" fill="#21262d"/>
+  <rect x="630" y="228" width="87" height="12" rx="4" fill="url(#accent)"/>
+  <text x="450" y="274" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Lotto 5/35       33.6%</text>
+  <rect x="630" y="262" width="160" height="12" rx="4" fill="#21262d"/>
+  <rect x="630" y="262" width="54" height="12" rx="4" fill="#58a6ff"/>
+  <text x="450" y="308" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Mega 6/45 / 6/55 32%</text>
+  <rect x="630" y="296" width="160" height="12" rx="4" fill="#21262d"/>
+  <rect x="630" y="296" width="51" height="12" rx="4" fill="#58a6ff"/>
+  <text x="450" y="336" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">After 10% PIT &amp; estimated jackpot sharing</text>
+</svg>

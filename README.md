@@ -1,10 +1,17 @@
 # vietlott-ai-predictor
 
+[![CI](https://github.com/tranhoangtu-it/vietlott-ai-predictor/actions/workflows/build-deploy.yml/badge.svg)](https://github.com/tranhoangtu-it/vietlott-ai-predictor/actions/workflows/build-deploy.yml)
+[![Release](https://img.shields.io/github/v/release/tranhoangtu-it/vietlott-ai-predictor?color=f5a623)](https://github.com/tranhoangtu-it/vietlott-ai-predictor/releases)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-000?style=flat-square&logo=flask&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 Machine learning application for analyzing Vietlott lottery patterns using LSTM neural networks, Random Forest, and statistical modeling — with an honest backtest showing how the models actually perform against real draws.
+
+<p align="center">
+  <img src="assets/quickstart-demo.svg" alt="Vietlott AI Predictor Walk-Forward Evaluation &amp; Ticket Economics" width="820" />
+</p>
 
 **Live demo:** https://vietlott-ai.pages.dev (updated twice daily)
 
