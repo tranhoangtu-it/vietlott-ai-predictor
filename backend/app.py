@@ -80,7 +80,7 @@ def get_predictions(game_type):
     # Try loading from cache or file
     pred_path = os.path.join(DATA_DIR, 'predictions.json')
     if os.path.exists(pred_path):
-        with open(pred_path, 'r') as f:
+        with open(pred_path, 'r', encoding='utf-8') as f:
             all_predictions = json.load(f)
 
         if game_type in all_predictions:
@@ -94,7 +94,7 @@ def get_all_predictions():
     """Get all predictions"""
     pred_path = os.path.join(DATA_DIR, 'predictions.json')
     if os.path.exists(pred_path):
-        with open(pred_path, 'r') as f:
+        with open(pred_path, 'r', encoding='utf-8') as f:
             return jsonify(json.load(f))
     return jsonify({}), 404
 
@@ -128,7 +128,7 @@ def get_analysis(game_type):
     """Get statistical analysis for a game type"""
     analysis_path = os.path.join(DATA_DIR, f'{game_type}_analysis.json')
     if os.path.exists(analysis_path):
-        with open(analysis_path, 'r') as f:
+        with open(analysis_path, 'r', encoding='utf-8') as f:
             return jsonify(json.load(f))
 
     # Generate analysis on-the-fly

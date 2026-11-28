@@ -4,6 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Vietlott AI Predictor</title>
+    <meta name="description" content="Phân tích xổ số Vietlott bằng AI (LSTM, Random Forest, thống kê) với backtest minh bạch so với chọn ngẫu nhiên. Dự án mã nguồn mở, chỉ phục vụ học tập/nghiên cứu.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Vietlott AI Predictor">
+    <meta property="og:title" content="Vietlott AI Predictor — AI có thắng được may rủi?">
+    <meta property="og:description" content="LSTM + Random Forest + thống kê trên dữ liệu Vietlott thật, backtest từng kỳ so với chọn ngẫu nhiên. Mã nguồn mở, vì mục đích học tập.">
+    <meta property="og:url" content="https://vietlott-ai.pages.dev/">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="style.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,6 +28,7 @@
                 <a href="#" class="nav-link" data-page="analysis"><i class="fas fa-chart-bar"></i> Phân tích</a>
                 <a href="#" class="nav-link" data-page="simulator"><i class="fas fa-gamepad"></i> Giả lập</a>
                 <a href="#" class="nav-link" data-page="autoplay"><i class="fas fa-robot"></i> AI Chơi</a>
+                <a href="#" class="nav-link" data-page="insights"><i class="fas fa-scale-balanced"></i> Mua hợp lý</a>
             </nav>
             <div class="header-actions">
                 <select id="gameSelect" class="game-select" aria-label="Chọn loại xổ số">
@@ -28,9 +36,9 @@
                     <option value="mega645">Mega 6/45</option>
                     <option value="keno">Keno</option>
                     <option value="max3d">Max 3D</option>
-                    <option value="max3dplus">Max 3D+</option>
+                    <option value="max3dplus">Max 3D Pro</option>
                     <option value="bingo18">Bingo 18</option>
-                    <option value="power535">Power 5/35</option>
+                    <option value="power535">Lotto 5/35</option>
                 </select>
             </div>
         </div>
@@ -167,7 +175,7 @@
                 <div class="card ap-banner">
                     <div class="card-body" style="text-align:center;padding:24px">
                         <h2 style="font-size:1.5rem;margin-bottom:8px"><i class="fas fa-robot"></i> AI Tự Chơi</h2>
-                        <p style="color:var(--text-muted)">AI sử dụng phân tích thống kê (số nóng/lạnh/quá hạn) để tự mua vé cho mỗi kỳ. Kết quả dựa trên dữ liệu thực.</p>
+                        <p style="color:var(--text-muted)">Mô phỏng: mỗi kỳ AI chọn một vé bằng phân tích thống kê (số nóng/lạnh/quá hạn), chấm với kết quả thật, và so với một vé chọn ngẫu nhiên. Không có tiền thật nào được dùng.</p>
                     </div>
                 </div>
 
@@ -192,6 +200,15 @@
                     </div>
                 </div>
 
+                <!-- AI vs random baseline -->
+                <div class="card" id="apBaselineCard" hidden>
+                    <div class="card-header"><h2><i class="fas fa-dice"></i> AI vs Chọn ngẫu nhiên</h2></div>
+                    <div class="card-body">
+                        <div id="apBaseline"></div>
+                        <p id="apBaselineVerdict" style="color:var(--text-muted);margin-top:12px"></p>
+                    </div>
+                </div>
+
                 <!-- Play History Table -->
                 <div class="card">
                     <div class="card-header">
@@ -206,6 +223,27 @@
                 </div>
             </div>
         </section>
+
+        <section id="page-insights" class="page">
+            <div class="container">
+                <div class="card">
+                    <div class="card-header"><h2><i class="fas fa-scale-balanced"></i> Mua thế nào là hợp lý?</h2></div>
+                    <div class="card-body">
+                        <p style="color:var(--text-muted);margin-bottom:12px">Tính từ cơ cấu giải chính thức và jackpot, số người trúng lấy trực tiếp từ vietlott.vn. Số vé bán ra ước tính từ số người trúng hạng giải phổ biến nhất (Giải Ba của 6/45 và 6/55, Khuyến khích của 5/35).</p>
+                        <div id="insEconomics"><div class="loading"><i class="fas fa-spinner fa-spin"></i> Đang tải...</div></div>
+                        <div id="insFixedOdds"></div>
+                        <ul id="insTips" style="margin-top:16px;padding-left:20px;line-height:1.7"></ul>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h2><i class="fas fa-flask"></i> AI có dự đoán được không? (kiểm định trên dữ liệu thật)</h2></div>
+                    <div class="card-body">
+                        <div id="insEvaluation"><div class="loading"><i class="fas fa-spinner fa-spin"></i> Đang tải...</div></div>
+                        <div id="insEvalSummary" style="margin-top:16px;color:var(--text-muted)"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 
     <div id="toast" class="toast"></div>
@@ -213,12 +251,13 @@
 
     <footer class="footer">
         <div class="container">
-            <p><i class="fas fa-info-circle"></i> Dự đoán AI chỉ mang tính tham khảo. Xổ số là trò chơi may rủi.</p>
+            <p><i class="fas fa-info-circle"></i> Dự án mã nguồn mở, chỉ phục vụ học tập/nghiên cứu. Xổ số là ngẫu nhiên — không mô hình nào dự đoán được kết quả.</p>
             <p>LSTM + Random Forest + Gradient Boosting + Statistical + Digit Pattern AI</p>
         </div>
     </footer>
 
     <script src="ai-autoplay-tab.js"></script>
+    <script src="insights-tab.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

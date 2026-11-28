@@ -48,7 +48,7 @@ GAME_CONFIG = {
         'digit_game': True,
     },
     'max3dplus': {
-        'name': 'Max 3D+',
+        'name': 'Max 3D Pro',  # key kept as max3dplus; data is 3d_pro.jsonl
         'max_number': 999,
         'pick_count': 6,
         'has_power': False,
@@ -63,13 +63,13 @@ GAME_CONFIG = {
     },
     'bingo18': {
         'name': 'Bingo 18',
-        'max_number': 18,
+        'max_number': 6,  # three dice: faces 1-6 (repeats allowed)
         'pick_count': 3,
         'has_power': False,
         'digit_game': False,
     },
     'power535': {
-        'name': 'Power 5/35',
+        'name': 'Lotto 5/35',
         'max_number': 35,
         'pick_count': 5,
         'has_power': True,
@@ -107,7 +107,7 @@ def parse_power655(filepath):
     result = [6 main numbers, power_number]
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -137,7 +137,7 @@ def parse_mega645(filepath):
     Format: {"date":"2017-10-25","id":"00198","result":[12,17,23,25,34,38]}
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -159,7 +159,7 @@ def parse_max3d(filepath):
     Format: {"date":"...","id":"...","result":{"Giải Đặc biệt":["015","517"],...}}
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -188,9 +188,9 @@ def parse_max3d(filepath):
 
 
 def parse_max3dplus(filepath):
-    """Parse Max 3D+ JSONL → our format (same structure as Max 3D)"""
+    """Parse Max 3D Pro JSONL (3d_pro.jsonl) → our format (same structure as Max 3D)"""
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -220,7 +220,7 @@ def parse_keno(filepath):
     Format: {"date":"2022-12-04","id":"#0110271","result":[3,8,10,...20 numbers]}
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -242,7 +242,7 @@ def parse_bingo18(filepath):
     Format: {"date":"2024-12-03","id":"0083123","result":[2,6,1],"total":9,"large_small":"Nhỏ"}
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -267,7 +267,7 @@ def parse_power535(filepath):
     result = [5 main numbers, power_number]
     """
     records = []
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8') as f:
         for line in f:
             line = line.strip()
             if not line:

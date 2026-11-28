@@ -4,28 +4,51 @@
 ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-000?style=flat-square&logo=flask&logoColor=white)
 
-Machine learning application for analyzing Vietlott lottery patterns using LSTM neural networks, Random Forest, and statistical modeling.
+Machine learning application for analyzing Vietlott lottery patterns using LSTM neural networks, Random Forest, and statistical modeling — with an honest backtest showing how the models actually perform against real draws.
+
+**Live demo:** https://vietlott-ai.pages.dev (updated twice daily)
 
 ## Features
 
 - LSTM neural network for sequence prediction
 - Random Forest ensemble model
 - Statistical frequency analysis
-- Auto-play engine with configurable strategies
-- Live web dashboard for results
+- AI Auto-Play backtest: simulated plays scored against real draw results, side by side with a random-pick baseline
+- Walk-forward evaluation of every strategy (incl. LSTM and Random Forest) on real draws, with z-tests against chance and an out-of-sample check
+- Ticket economics from live vietlott.vn jackpots: expected value per ticket after tax and jackpot sharing, break-even jackpot
+- Static web dashboard, auto-rebuilt twice daily via GitHub Actions
+
+Supported games: Power 6/55, Mega 6/45, Power 5/35, Max 3D, Max 3D+, Keno, Bingo18.
 
 ## Tech Stack
 
 - **ML**: PyTorch, scikit-learn, NumPy, pandas
-- **Backend**: Python Flask
-- **Frontend**: Web UI dashboard
+- **Backend**: Python Flask (dev server), static build for production
+- **Frontend**: Vanilla JS dashboard
+- **Data**: [vietvudanh/vietlott-data](https://github.com/vietvudanh/vietlott-data)
+- **Hosting**: Cloudflare Pages
 
 ## Getting Started
 
 ```bash
 pip install -r requirements.txt
-python backend/app.py
+python backend/app.py      # dev server at http://localhost:5000
+python build.py            # full pipeline → static site in dist/
+python -m unittest discover tests
 ```
+
+## What the real data says (as of 2026-10-29)
+
+Walk-forward test on the last 300 real draws per game, each model seeing only earlier draws:
+
+| Strategy | Power 6/55 | Mega 6/45 | Power 5/35 |
+|---|---|---|---|
+| Chance (theory) | 0.654 | 0.800 | 0.714 |
+| LSTM | 0.643 (p=0.79) | 0.763 (p=0.42) | 0.697 (p=0.68) |
+| Random Forest + GB | 0.703 (p=0.25) | 0.847 (p=0.30) | 0.640 (p=0.08) |
+| Statistical | 0.647 (p=0.85) | 0.780 (p=0.66) | 0.800 (p=0.04) |
+
+Mean matched numbers per ticket, models retrained every 100 draws. The best strategy on the first half of Power 6/55 and Mega 6/45 falls back to chance (or below) on the second half. The one exception is the statistical strategy on Power 5/35, a game that started in 06/2025 (p=0.04, holdout p=0.04). That is roughly the one false positive expected from ~25 tests, and ML results shift between runs with different retrain intervals, so treat it as a signal to re-check as draws accumulate, not as skill. With live jackpots, a 10,000đ ticket of Power 6/55, Mega 6/45 or Lotto 5/35 is worth about 3,100–3,400đ in expectation after tax and jackpot sharing. Fixed-prize games return more per đồng but still lose: Keno level 10 57.8%, Bingo18 50–57% depending on the bet, Max 3D 54.5%, each matching what the real draw history actually paid to within 0.1–0.5 points for the bets checked.
 
 ## Models
 
@@ -34,6 +57,12 @@ python backend/app.py
 | LSTM | Recurrent neural network for sequence patterns |
 | Random Forest | Ensemble learning on historical features |
 | Statistical | Frequency and distribution analysis |
+
+## Documentation
+
+- [Project overview & requirements](./docs/project-overview-pdr.md)
+- [Marketing overview](./docs/marketing-overview.md)
+- [Roadmap](./docs/project-roadmap.md)
 
 ## Disclaimer
 

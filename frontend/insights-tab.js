@@ -1,0 +1,136 @@
+/**
+ * Insights Tab - ticket economics from live vietlott.vn prizes and the
+ * walk-forward evaluation of every prediction strategy on real draws.
+ * Depends on globals: DATA_BASE, currentGame, fetchJSON (app.js), esc, formatVND (ai-autoplay-tab.js)
+ */
+
+const STRATEGY_LABELS = {
+    random: 'Chọn ngẫu nhiên', hot: 'Số nóng (100 kỳ)', cold: 'Số lạnh (100 kỳ)',
+    overdue: 'Số lâu chưa ra', statistical: 'Thống kê (hiện dùng)',
+    random_forest: 'Random Forest + GB', lstm: 'LSTM',
+};
+const SIGNIFICANCE = 0.05;
+const EVALUATED_GAMES = ['power655', 'mega645', 'power535', 'keno']; // GAME_SPECS in model_evaluation.py
+
+let economicsData = null;
+
+async function loadInsights() {
+    if (!economicsData) economicsData = await fetchJSON(`${DATA_BASE}/economics.json`);
+    renderEconomics(economicsData);
+    renderEvaluation(EVALUATED_GAMES.includes(currentGame)
+        ? await fetchJSON(`${DATA_BASE}/${currentGame}_evaluation.json`) : null);
+}
+
+function formatBigVND(amount) {
+    if (amount == null) return '--';
+    return Math.abs(amount) >= 1e9 ? (amount / 1e9).toFixed(1) + ' tỷ' : Math.round(amount).toLocaleString('vi-VN') + 'đ';
+}
+
+function renderEconomics(data) {
+    const el = document.getElementById('insEconomics');
+    const games = data?.games ? Object.values(data.games) : [];
+    if (!games.length) {
+        el.innerHTML = '<p style="color:var(--text-muted)">Chưa có dữ liệu giải thưởng.</p>';
+        return;
+    }
+    let html = `<div class="history-table"><table><thead><tr>
+        <th>Loại hình</th><th>Jackpot hiện tại</th><th>Vé bán/kỳ (ước tính)</th>
+        <th>Kỳ vọng mỗi vé 10.000đ</th><th>Tiền về TB</th><th>Trúng giải bất kỳ</th><th>Jackpot hòa vốn</th>
+    </tr></thead><tbody>`;
+    games.forEach(g => {
+        const v = g.value;
+        html += `<tr>
+            <td><strong>${esc(g.name)}</strong><br><span style="color:var(--text-muted);font-size:0.8rem">${g.live ? 'Kỳ #' + esc(g.draw_id) : 'Jackpot tối thiểu (không lấy được dữ liệu sống)'}</span></td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(g.jackpot))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${g.tickets_sold ? esc(Math.round(g.tickets_sold).toLocaleString('vi-VN')) : '--'}</td>
+            <td style="font-family:'JetBrains Mono',monospace;color:#ef4444;font-weight:600">${esc(formatBigVND(v.expected_value))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc((v.return_ratio * 100).toFixed(1))}%</td>
+            <td style="font-family:'JetBrains Mono',monospace">1/${esc(Math.round(1 / v.p_any_prize))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(g.break_even_jackpot))}</td>
+        </tr>`;
+    });
+    el.innerHTML = html + '</tbody></table></div>';
+    const fixedRows = renderFixedOdds(data.fixed_odds);
+
+    const worst = games.reduce((a, b) => (a.value.expected_value < b.value.expected_value ? a : b));
+    const loss = Math.round(-worst.value.expected_value).toLocaleString('vi-VN');
+    const tips = [
+        `Mỗi vé 10.000đ trung bình chỉ thu về khoảng ${Math.round(worst.value.return_ratio * 100)}–${Math.round(Math.max(...games.map(g => g.value.return_ratio)) * 100)}% (mất ~${loss}đ/vé, đã tính thuế TNCN 10% và khả năng chia jackpot). Hãy coi tiền mua vé là chi phí giải trí, chỉ chi số tiền bạn chấp nhận mất hết.`,
+        'Mua nhiều vé hoặc vé bao không làm tăng tỷ lệ hoàn vốn trên mỗi đồng — chỉ làm khoản lỗ kỳ vọng tăng theo đúng số tiền bỏ ra.',
+        ...(fixedRows.length ? [`Nếu vẫn muốn chơi, các trò giải cố định hoàn trả cao hơn trên mỗi đồng (${fixedRows.map(r => esc(r.label) + ' ' + Math.round(r.ratio * 100) + '%').join(', ')}) so với ${Math.round(Math.max(...games.map(g => g.value.return_ratio)) * 100)}% của xổ số jackpot. Nhưng Bingo18 và Keno quay mỗi 10 phút nên tiền mất rất nhanh nếu chơi liên tục — hãy giới hạn số lượt, không chỉ số tiền mỗi lượt.`] : []),
+        `Giá trị kỳ vọng chỉ dương khi jackpot vượt ngưỡng hòa vốn (${games.map(g => esc(g.name) + ' ≈ ' + esc(formatBigVND(g.break_even_jackpot))).join(', ')} ở lượng vé hiện tại); khi jackpot lớn lượng vé bán tăng nên ngưỡng thực tế còn cao hơn. Kể cả khi đó, gần như mọi người mua vẫn lỗ.`,
+        `Trên dữ liệu thật, chưa chiến lược chọn số nào vượt may rủi một cách đáng tin (xem kiểm định bên dưới). Kể cả khi một chiến lược nhỉnh hơn vài phần trăm số trùng, mức đó không thể bù khoản mất ${Math.round((1 - Math.max(...fixedRows.map(r => r.ratio), ...games.map(g => g.value.return_ratio))) * 100)}–${Math.round((1 - worst.value.return_ratio) * 100)}% giá vé. Điều duy nhất bạn thực sự kiểm soát được là ngân sách.`,
+    ];
+    document.getElementById('insTips').innerHTML = tips.map(t => `<li>${t}</li>`).join('');
+}
+
+// Fixed-prize games: exact theoretical return vs what the real draw history actually paid
+function renderFixedOdds(fixed) {
+    const el = document.getElementById('insFixedOdds');
+    const rows = [];
+    const bingo = fixed?.bingo18;
+    if (bingo?.bets?.length) {
+        const byRatio = [...bingo.bets].sort((a, b) => b.return_ratio - a.return_ratio);
+        const pick = key => bingo.bets.find(b => b.bet === key);
+        [byRatio[0], pick('big'), byRatio[byRatio.length - 1]].filter(Boolean).forEach(b => rows.push({
+            game: 'Bingo18', label: `Bingo18 – ${b.label}`, ratio: b.return_ratio, realized: b.realized_return,
+            note: `${bingo.draws.toLocaleString('vi-VN')} kỳ`,
+        }));
+    }
+    if (fixed?.max3d) rows.push({ game: 'Max 3D', label: 'Max 3D – 1 bộ ba đúng thứ tự', ratio: fixed.max3d.return_ratio,
+        realized: fixed.max3d.realized?.realized_return, note: `${(fixed.max3d.realized?.draws || 0).toLocaleString('vi-VN')} kỳ` });
+    if (fixed?.keno) rows.push({ game: 'Keno', label: 'Keno bậc 10', ratio: fixed.keno.return_ratio, realized: null,
+        note: 'chưa tính trần trả thưởng 10 tỷ/kỳ' });
+
+    if (!rows.length) { el.innerHTML = ''; return []; }
+    const pct = v => v == null ? '--' : (v * 100).toFixed(1) + '%';
+    let html = `<h3 style="margin:20px 0 8px;font-size:1rem">Trò giải cố định (tính chính xác theo bảng giải chính thức)</h3>
+        <div class="history-table"><table><thead><tr>
+        <th>Kiểu cược</th><th>Tiền về (lý thuyết)</th><th>Thực tế trên dữ liệu thật</th><th>Mất TB mỗi 10.000đ</th>
+    </tr></thead><tbody>`;
+    rows.forEach(r => {
+        html += `<tr><td>${esc(r.label)}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(pct(r.ratio))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(pct(r.realized))}<br><span style="color:var(--text-muted);font-size:0.8rem">${esc(r.note)}</span></td>
+            <td style="font-family:'JetBrains Mono',monospace;color:#ef4444;font-weight:600">${esc(Math.round((1 - r.ratio) * 10000).toLocaleString('vi-VN'))}đ</td></tr>`;
+    });
+    const fair = bingo?.dice_fairness;
+    el.innerHTML = html + '</tbody></table></div>' + (fair ? `<p style="color:var(--text-muted);margin-top:8px">Xúc xắc Bingo18 có công bằng không? Chi-square trên ${esc((bingo.draws * 3).toLocaleString('vi-VN'))} lần gieo: p=${esc(fair.p_value.toFixed(3))} (${fair.p_value < SIGNIFICANCE ? 'có dấu hiệu lệch' : 'không có bằng chứng lệch'}).</p>` : '');
+    return rows.filter((r, i, all) => all.findIndex(x => x.game === r.game) === i);
+}
+
+function renderEvaluation(report) {
+    const el = document.getElementById('insEvaluation');
+    const summary = document.getElementById('insEvalSummary');
+    if (!report?.strategies) {
+        el.innerHTML = '<p style="color:var(--text-muted)">Chưa có kiểm định cho loại hình này (chỉ áp dụng cho Power 6/55, Mega 6/45, Power 5/35, Keno).</p>';
+        summary.textContent = '';
+        return;
+    }
+    let html = `<div class="history-table"><table><thead><tr>
+        <th>Chiến lược</th><th>TB số trùng</th><th>May rủi (lý thuyết)</th><th>Chênh lệch</th><th>z</th><th>p-value</th><th>Kết luận</th>
+    </tr></thead><tbody>`;
+    report.strategies.forEach(s => {
+        const significant = s.p_value < SIGNIFICANCE;
+        html += `<tr>
+            <td>${esc(STRATEGY_LABELS[s.name] || s.name)}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(s.mean_matches.toFixed(3))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(s.expected_matches.toFixed(3))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc((s.lift_pct >= 0 ? '+' : '') + s.lift_pct.toFixed(1))}%</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(s.z.toFixed(2))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(s.p_value.toFixed(3))}</td>
+            <td>${significant ? '<span style="color:#f59e0b">Khác may rủi (cần kiểm chứng)</span>' : 'Không khác may rủi'}</td>
+        </tr>`;
+    });
+    el.innerHTML = html + '</tbody></table></div>';
+
+    const sel = report.selection;
+    const u = report.randomness.uniformity;
+    const rep = report.randomness.repeat_from_previous_draw;
+    summary.innerHTML = [
+        `Kiểm tra walk-forward trên <strong>${esc(report.test_draws)}</strong> kỳ gần nhất (tổng ${esc(report.total_draws.toLocaleString('vi-VN'))} kỳ thật): mỗi kỳ, mô hình chỉ được thấy các kỳ trước đó; huấn luyện lại sau mỗi ${esc(report.retrain_every)} kỳ; mỗi vé ${esc(report.ticket_size)} số.`,
+        `"Chọn mô hình tốt nhất": ở nửa đầu, <strong>${esc(STRATEGY_LABELS[sel.chosen] || sel.chosen)}</strong> dẫn đầu (TB ${esc(sel.selection_mean.toFixed(3))}); sang nửa sau chưa từng thấy nó đạt ${esc(sel.holdout_mean.toFixed(3))} so với may rủi ${esc(report.expected_matches.toFixed(3))} (p=${esc(sel.holdout_p_value.toFixed(3))}).`,
+        `Dữ liệu có ngẫu nhiên không? ${u.p_value < SIGNIFICANCE ? 'Có dấu hiệu tần suất các số không đều' : 'Không có bằng chứng tần suất các số bị lệch'}: chi-square p=${esc(u.p_value.toFixed(3))} (số ra nhiều nhất ${esc(u.hottest.number)}: ${esc(u.hottest.count)} lần, ít nhất ${esc(u.coldest.number)}: ${esc(u.coldest.count)} lần, kỳ vọng ${esc(u.expected_count)}). Số của kỳ trước lặp lại ở kỳ sau: p=${esc(rep.p_value.toFixed(3))}.`,
+        `p-value &lt; ${SIGNIFICANCE} mới được coi là khác may rủi. Trang này chạy khoảng 25 kiểm định (7 chiến lược × 4 loại hình), nên trung bình sẽ có ~1 kết quả "đạt" thuần do ngẫu nhiên. Một tín hiệu chỉ đáng tin khi vượt cả nửa sau (holdout) và tiếp tục lặp lại khi có thêm kỳ quay mới.`,
+    ].map(t => `<p style="margin-bottom:8px">${t}</p>`).join('');
+}
