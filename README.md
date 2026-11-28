@@ -23,6 +23,7 @@ Machine learning application for analyzing Vietlott lottery patterns using LSTM 
 - AI Auto-Play backtest: simulated plays scored against real draw results, side by side with a random-pick baseline
 - Walk-forward evaluation of every strategy (incl. LSTM and Random Forest) on real draws, with z-tests against chance and an out-of-sample check
 - Ticket economics from live vietlott.vn jackpots: expected value per ticket after tax and jackpot sharing, break-even jackpot
+- Bankroll & Kelly-criterion risk modeling: exact optimal Kelly stake fraction and deterministic Monte Carlo bankroll ruin quantiles (`backend/bankroll_risk.py`)
 - Static web dashboard, auto-rebuilt twice daily via GitHub Actions
 
 Supported games: Power 6/55, Mega 6/45, Power 5/35, Max 3D, Max 3D+, Keno, Bingo18.

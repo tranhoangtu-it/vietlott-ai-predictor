@@ -12,6 +12,7 @@ from ai_autoplay_engine import generate_all_autoplay
 from model_evaluation import chi_square_uniformity, evaluate_all
 from fixed_odds_economics import (bingo18_bets, bingo18_realized, keno_level10_value,
                                   max3d_realized, max3d_value)
+from bankroll_risk import kelly_fraction, simulate_bankroll_ruin
 from ticket_economics import GAMES, break_even_jackpot, estimate_tickets_sold, ticket_value
 from vietlott_prize_scraper import fetch_latest_prizes
 
@@ -40,6 +41,10 @@ def write_economics():
             'jackpot': jackpot, 'jackpot2': jackpot2, 'tickets_sold': tickets,
             'value': ticket_value(game_type, jackpot, jackpot2, tickets),
             'break_even_jackpot': break_even_jackpot(game_type, jackpot2, tickets),
+            'kelly_fraction': kelly_fraction(game_type, jackpot, jackpot2, tickets),
+            'bankroll_100_draws': simulate_bankroll_ruin(
+                game_type, budget_vnd=1_000_000, draws=100, jackpot=jackpot, seed=42
+            ),
         }
         v = games[game_type]['value']
         print(f"  [{game_type}] jackpot={jackpot:,} EV/ticket={v['expected_value']:,.0f} "
