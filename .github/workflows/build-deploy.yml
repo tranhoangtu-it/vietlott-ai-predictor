@@ -46,6 +46,9 @@ jobs:
     permissions:
       contents: read
       deployments: write
+    env:
+      CF_REFRESH_TOKEN: ${{ secrets.CLOUDFLARE_REFRESH_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -76,7 +79,7 @@ jobs:
           retention-days: 14
 
       - name: Setup Wrangler OAuth
-        if: secrets.CLOUDFLARE_REFRESH_TOKEN != ''
+        if: env.CF_REFRESH_TOKEN != ''
         run: |
           mkdir -p "$HOME/.wrangler/config"
           cat > "$HOME/.wrangler/config/default.toml" <<EOF
@@ -85,17 +88,13 @@ jobs:
           refresh_token = "${CF_REFRESH_TOKEN}"
           scopes = ["account:read", "user:read", "workers:write", "pages:write", "offline_access"]
           EOF
-        env:
-          CF_REFRESH_TOKEN: ${{ secrets.CLOUDFLARE_REFRESH_TOKEN }}
 
       - name: Deploy to Cloudflare Pages
         id: cf_deploy
-        if: secrets.CLOUDFLARE_REFRESH_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_REFRESH_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         continue-on-error: true
         run: npx wrangler@latest pages deploy dist --project-name=vietlott-ai
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Warn if Cloudflare deploy skipped or expired
-        if: steps.cf_deploy.outcome == 'failure' || secrets.CLOUDFLARE_REFRESH_TOKEN == ''
+        if: steps.cf_deploy.outcome == 'failure' || env.CF_REFRESH_TOKEN == ''
         run: echo "::warning::Cloudflare Pages deploy skipped or OAuth token expired; dist artifact is uploaded."
