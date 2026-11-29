@@ -490,6 +490,47 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(limited.status_code, 200)
                 self.assertEqual(limited.get_json()['total_draws'], 2)
 
+    def test_gaps_pairs_limit_and_deltas_endpoint(self):
+        self.assertEqual(self.client.get('/api/gaps/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/pairs/mega645?limit=-1').status_code, 400)
+        self.assertEqual(self.client.get('/api/deltas/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/deltas/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 4, 6, 8, 9, 10]},    # primes: none (0) -> wait 2 isn't present! gaps: [3,2,2,1,1]
+                {'draw_id': '002', 'numbers': [2, 3, 5, 7, 11, 13]},   # primes: all 6! gaps: [1,2,2,4,2]
+                {'draw_id': '003', 'numbers': [1, 2, 12, 22, 32, 42]}, # primes: [2] -> 1 prime; gaps: [1,10,10,10,10]
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/deltas/power655').status_code, 404)
+
+                gaps_lim = self.client.get('/api/gaps/mega645?limit=2')
+                self.assertEqual(gaps_lim.status_code, 200)
+                self.assertEqual(gaps_lim.get_json()['limit'], 2)
+                self.assertEqual(gaps_lim.get_json()['total_draws'], 2)
+
+                pairs_lim = self.client.get('/api/pairs/mega645?limit=2')
+                self.assertEqual(pairs_lim.status_code, 200)
+                self.assertEqual(pairs_lim.get_json()['limit'], 2)
+                self.assertEqual(pairs_lim.get_json()['total_draws'], 2)
+
+                res = self.client.get('/api/deltas/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['delta_stats']['min'], 1)
+                self.assertEqual(data['delta_stats']['max'], 10)
+                self.assertEqual(data['delta_stats']['total_gaps'], 15)
+                prime_map = {row['primes']: row['draws'] for row in data['prime_count_distribution']}
+                self.assertEqual((prime_map[0], prime_map[1], prime_map[6]), (1, 1, 1))
+
+                lim_deltas = self.client.get('/api/deltas/mega645?limit=1')
+                self.assertEqual(lim_deltas.status_code, 200)
+                self.assertEqual(lim_deltas.get_json()['delta_stats']['max'], 10)
+                self.assertEqual(lim_deltas.get_json()['total_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

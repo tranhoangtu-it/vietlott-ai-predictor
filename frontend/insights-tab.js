@@ -196,6 +196,7 @@ function initTicketBacktester() {
     const btnOverdue = document.getElementById('btnOverdueBacktest');
     const btnBalanced = document.getElementById('btnBalancedBacktest');
     const btnSpread = document.getElementById('btnSpreadBacktest');
+    const btnHotPair = document.getElementById('btnHotPairBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -394,6 +395,62 @@ function initTicketBacktester() {
             }
             input.value = picked.sort((a, b) => a - b).join(', ');
             await runClientTicketBacktest();
+        });
+    }
+
+    if (btnHotPair) {
+        btnHotPair.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const selected = new Set();
+            try {
+                const pairsRes = await fetchJSON(`/api/pairs/${encodeURIComponent(game)}?top=25&limit=200`);
+                if (Array.isArray(pairsRes?.top_pairs)) {
+                    for (const row of pairsRes.top_pairs) {
+                        for (const n of row?.pair || []) {
+                            if (selected.size < spec.pick && n >= 1 && n <= spec.pool) {
+                                selected.add(n);
+                            }
+                        }
+                        if (selected.size >= spec.pick) break;
+                    }
+                }
+            } catch (_) {
+                // fallback to static JSON below
+            }
+
+            if (selected.size < spec.pick) {
+                const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+                const recent = (Array.isArray(history) ? history : history?.draws || [])
+                    .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                    .filter(d => d.length >= spec.drawn)
+                    .slice(0, 120);
+                const pairCounts = new Map();
+                for (const d of recent) {
+                    const uniq = [...new Set(d.filter(n => n >= 1 && n <= spec.pool))].sort((a, b) => a - b);
+                    for (let i = 0; i < uniq.length; i++) {
+                        for (let j = i + 1; j < uniq.length; j++) {
+                            const key = `${uniq[i]}-${uniq[j]}`;
+                            pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
+                        }
+                    }
+                }
+                const ranked = [...pairCounts.entries()].sort((a, b) => b[1] - a[1]);
+                for (const [key] of ranked) {
+                    for (const part of key.split('-').map(Number)) {
+                        if (selected.size < spec.pick) selected.add(part);
+                    }
+                    if (selected.size >= spec.pick) break;
+                }
+            }
+
+            for (let n = 1; selected.size < spec.pick && n <= spec.pool; n++) {
+                selected.add(n);
+            }
+            if (selected.size === spec.pick) {
+                input.value = [...selected].sort((a, b) => a - b).join(', ');
+                await runClientTicketBacktest();
+            }
         });
     }
 

@@ -818,9 +818,15 @@ def get_number_gaps(game_type):
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
         return err
 
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
     spec = GAME_SPECS[game_type]
     pool, drawn = spec['pool'], spec['drawn']
     draws = [d[:drawn] for d in _extract_draw_numbers(load_data(f'{game_type}.json')) if len(d) >= drawn]
+    if limit is not None:
+        draws = draws[-limit:]
     if not draws:
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
@@ -848,6 +854,7 @@ def get_number_gaps(game_type):
         'game_type': game_type,
         'pool': pool,
         'drawn': drawn,
+        'limit': limit,
         'total_draws': total_draws,
         'most_overdue': sorted(stats, key=lambda r: (-r['gap_draws'], r['number']))[:10],
         'most_frequent': sorted(stats, key=lambda r: (-r['count'], r['number']))[:10],
@@ -878,6 +885,10 @@ def get_pairs(game_type):
     if err_resp is not None:
         return err_resp
 
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
     spec = GAME_SPECS[game_type]
     pool, drawn = spec['pool'], spec['drawn']
     draws = []
@@ -887,6 +898,8 @@ def get_pairs(game_type):
             if len(valid) == drawn:
                 draws.append(valid)
 
+    if limit is not None:
+        draws = draws[-limit:]
     if not draws:
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
@@ -922,6 +935,7 @@ def get_pairs(game_type):
         'game_type': game_type,
         'pool': pool,
         'drawn': drawn,
+        'limit': limit,
         'total_draws': total_draws,
         'expected_pair_pct': expected_pair_pct,
         'top_pairs': top_pairs,
@@ -1204,6 +1218,93 @@ def get_positions(game_type):
         'total_draws': total,
         'positions': positions,
         'last_digits': last_digits,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+def _is_prime(n: int) -> bool:
+    if n < 2:
+        return False
+    if n in (2, 3):
+        return True
+    if n % 2 == 0 or n % 3 == 0:
+        return False
+    k = 5
+    while k * k <= n:
+        if n % k == 0 or n % (k + 2) == 0:
+            return False
+        k += 6
+    return True
+
+
+@app.route('/api/deltas/<game_type>')
+def get_deltas(game_type):
+    """Return adjacent-number delta statistics and prime-count distribution using stdlib only."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    all_deltas = []
+    delta_counts: Counter[int] = Counter()
+    prime_counts: Counter[int] = Counter()
+    for d in draws:
+        gaps = [d[i + 1] - d[i] for i in range(len(d) - 1)]
+        all_deltas.extend(gaps)
+        delta_counts.update(gaps)
+        prime_counts[sum(1 for n in d if _is_prime(n))] += 1
+
+    sorted_deltas = sorted(all_deltas)
+    total_gaps = len(sorted_deltas)
+    top_deltas = [
+        {
+            'delta': delta,
+            'count': cnt,
+            'share_pct': round((cnt / total_gaps) * 100.0, 2) if total_gaps else 0.0,
+        }
+        for delta, cnt in sorted(delta_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    ]
+    prime_dist = [
+        {
+            'primes': p_cnt,
+            'draws': cnt,
+            'share_pct': round((cnt / total) * 100.0, 2),
+        }
+        for p_cnt, cnt in sorted(prime_counts.items())
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'delta_stats': {
+            'min': sorted_deltas[0],
+            'max': sorted_deltas[-1],
+            'mean': round(sum(sorted_deltas) / total_gaps, 2),
+            'median': round(_sorted_quantile(sorted_deltas, 0.5), 2),
+            'total_gaps': total_gaps,
+        },
+        'top_deltas': top_deltas,
+        'prime_count_distribution': prime_dist,
         'generated_at': datetime.now().isoformat(),
     })
 
