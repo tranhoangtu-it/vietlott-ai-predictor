@@ -1471,6 +1471,115 @@ def get_sum_ranges(game_type):
     })
 
 
+def _load_valid_sorted_draws(game_type: str, limit: int | None) -> tuple[int, int, list[list[int]]]:
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+    if limit is not None:
+        draws = draws[-limit:]
+    return pool, drawn, draws
+
+
+@app.route('/api/consecutive/<game_type>')
+def get_consecutive(game_type):
+    """Return within-draw consecutive runs, adjacent pairs, and ±1 neighbor carryovers (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    top, top_err = _parse_top_param(default=10, maximum=50)
+    if top_err is not None:
+        return top_err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    adjacent_pair_counts: Counter[tuple[int, int]] = Counter()
+    max_run_counts: Counter[int] = Counter()
+    draws_with_consecutive = 0
+
+    for draw in draws:
+        cur_run = 1
+        max_run = 1
+        for idx in range(1, len(draw)):
+            if draw[idx] - draw[idx - 1] == 1:
+                adjacent_pair_counts[(draw[idx - 1], draw[idx])] += 1
+                cur_run += 1
+                if cur_run > max_run:
+                    max_run = cur_run
+            else:
+                cur_run = 1
+        max_run_counts[max_run] += 1
+        if max_run >= 2:
+            draws_with_consecutive += 1
+
+    no_consecutive_draws = total - draws_with_consecutive
+    if pool - drawn + 1 >= drawn:
+        theo_no_adj_pct = (math.comb(pool - drawn + 1, drawn) / math.comb(pool, drawn)) * 100.0
+    else:
+        theo_no_adj_pct = 0.0
+
+    run_dist = [
+        {
+            'max_run_length': run_len,
+            'count': count,
+            'share_pct': round((count / total) * 100.0, 2),
+        }
+        for run_len, count in sorted(max_run_counts.items())
+    ]
+
+    top_pairs = [
+        {
+            'pair': [pair[0], pair[1]],
+            'count': count,
+            'share_pct': round((count / total) * 100.0, 2),
+        }
+        for pair, count in sorted(adjacent_pair_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+    ]
+
+    neighbor_carryover = None
+    if total >= 2:
+        exact_repeats = 0
+        plus_minus_one = 0
+        for prev_draw, cur_draw in zip(draws, draws[1:]):
+            prev_set = set(prev_draw)
+            exact_repeats += sum(1 for n in cur_draw if n in prev_set)
+            plus_minus_one += sum(1 for n in cur_draw if (n - 1) in prev_set or (n + 1) in prev_set)
+        transitions = total - 1
+        neighbor_carryover = {
+            'transitions': transitions,
+            'mean_exact_repeats': round(exact_repeats / transitions, 3),
+            'mean_plus_minus_one': round(plus_minus_one / transitions, 3),
+        }
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'top': top,
+        'limit': limit,
+        'total_draws': total,
+        'draws_with_consecutive': draws_with_consecutive,
+        'consecutive_draw_share_pct': round((draws_with_consecutive / total) * 100.0, 2),
+        'no_consecutive_draws': no_consecutive_draws,
+        'theoretical_no_consecutive_pct': round(theo_no_adj_pct, 2),
+        'run_length_distribution': run_dist,
+        'top_adjacent_pairs': top_pairs,
+        'neighbor_carryover': neighbor_carryover,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

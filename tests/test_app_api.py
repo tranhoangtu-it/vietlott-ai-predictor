@@ -595,6 +595,44 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.status_code, 200)
                 self.assertEqual(lim.get_json()['observed']['min'], 255)
 
+    def test_consecutive_endpoint_computes_runs_adjacent_pairs_and_carryover(self):
+        self.assertEqual(self.client.get('/api/consecutive/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/consecutive/mega645?top=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/consecutive/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 20, 30, 40]},
+                {'draw_id': '002', 'numbers': [4, 10, 15, 22, 31, 42]},
+                {'draw_id': '003', 'numbers': [1, 2, 12, 24, 34, 44]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/consecutive/power655').status_code, 404)
+
+                res = self.client.get('/api/consecutive/mega645?top=2')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['draws_with_consecutive'], 2)
+                self.assertEqual(data['no_consecutive_draws'], 1)
+                self.assertEqual(data['consecutive_draw_share_pct'], 66.67)
+                self.assertEqual(data['theoretical_no_consecutive_pct'], 47.13)
+                self.assertEqual(data['top_adjacent_pairs'][0], {'pair': [1, 2], 'count': 2, 'share_pct': 66.67})
+                self.assertEqual(data['run_length_distribution'], [
+                    {'max_run_length': 1, 'count': 1, 'share_pct': 33.33},
+                    {'max_run_length': 2, 'count': 1, 'share_pct': 33.33},
+                    {'max_run_length': 3, 'count': 1, 'share_pct': 33.33},
+                ])
+                self.assertEqual(data['neighbor_carryover']['transitions'], 2)
+                self.assertEqual(data['neighbor_carryover']['mean_exact_repeats'], 0.0)
+                self.assertEqual(data['neighbor_carryover']['mean_plus_minus_one'], 1.0)
+
+                lim = self.client.get('/api/consecutive/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertIsNone(lim.get_json()['neighbor_carryover'])
+                self.assertEqual(lim.get_json()['total_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -199,6 +199,7 @@ function initTicketBacktester() {
     const btnHotPair = document.getElementById('btnHotPairBacktest');
     const btnPrimeMix = document.getElementById('btnPrimeMixBacktest');
     const btnBellSum = document.getElementById('btnBellSumBacktest');
+    const btnNoAdjacent = document.getElementById('btnNoAdjacentBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -496,6 +497,23 @@ function initTicketBacktester() {
                 if (diff <= 0.5 * expectedStd) break;
             }
             input.value = bestTicket.sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnNoAdjacent) {
+        btnNoAdjacent.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            // Bijection onto reduced domain ensures |a - b| >= 2 across all sorted picks.
+            const reducedMax = spec.pool - spec.pick + 1;
+            const pickedSet = new Set();
+            while (pickedSet.size < spec.pick && reducedMax >= spec.pick) {
+                pickedSet.add(Math.floor(Math.random() * reducedMax) + 1);
+            }
+            const ticket = pickedSet.size === spec.pick
+                ? [...pickedSet].sort((a, b) => a - b).map((v, idx) => v + idx)
+                : Array.from({ length: spec.pick }, (_, idx) => Math.min(spec.pool, 1 + idx * 2));
+            input.value = ticket.join(', ');
             await runClientTicketBacktest();
         });
     }
