@@ -1,7 +1,10 @@
+import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -79,6 +82,51 @@ class AppApiTests(unittest.TestCase):
         bets = payload['bingo18']['bets']
         self.assertGreaterEqual(len(bets), 20)
         self.assertTrue(all(b['return_ratio'] < 1.0 for b in bets))
+
+    def test_evaluation_endpoint_and_validation(self):
+        bad = self.client.get('/api/evaluation/unknown')
+        self.assertEqual(bad.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [{'numbers': [((i * 7 + j) % 55) + 1 for j in range(6)]} for i in range(120)]
+            Path(tmpdir, 'power655.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir):
+                resp = self.client.get('/api/evaluation/power655?test_size=20&retrain_every=10')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['game_type'], 'power655')
+                self.assertEqual(payload['source'], 'computed')
+                self.assertIn('strategies', payload)
+                self.assertIn('randomness', payload)
+
+    def test_backtest_ticket_validation_and_scoring(self):
+        bad_game = self.client.post('/api/backtest-ticket/max3d', json={'numbers': [1, 2, 3, 4, 5, 6]})
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_dup = self.client.post('/api/backtest-ticket/mega645', json={'numbers': [1, 1, 2, 3, 4, 5]})
+        self.assertEqual(bad_dup.status_code, 400)
+
+        bad_range = self.client.post('/api/backtest-ticket/mega645', json={'numbers': [1, 2, 3, 4, 5, 99]})
+        self.assertEqual(bad_range.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'numbers': [1, 7, 15, 28, 39, 52]},
+                {'numbers': [2, 8, 16, 29, 40, 53]},
+            ]
+            Path(tmpdir, 'power655.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir):
+                ok = self.client.post('/api/backtest-ticket/power655', json={'numbers': [1, 7, 15, 28, 39, 52]})
+                self.assertEqual(ok.status_code, 200)
+                payload = ok.get_json()
+                self.assertEqual(payload['ticket'], [1, 7, 15, 28, 39, 52])
+                self.assertEqual(payload['draws_tested'], 2)
+                self.assertEqual(payload['summary']['best_match'], 6)
+                self.assertGreater(payload['summary']['total_won'], 0)
+                self.assertIn('skill_test', payload)
+
+                ok_get = self.client.get('/api/backtest-ticket/power655?numbers=1,7,15,28,39,52')
+                self.assertEqual(ok_get.status_code, 200)
 
 
 if __name__ == '__main__':

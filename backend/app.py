@@ -21,6 +21,8 @@ from fixed_odds_economics import (
     max3d_realized,
     max3d_value,
 )
+from backtest_scoring import PRIZE_TABLE, count_matches, lookup_prize, summarize
+from model_evaluation import GAME_SPECS, evaluate_game, skill_test
 from ticket_economics import GAMES, TICKET_PRICE, ticket_value
 
 VALID_GAME_TYPES = {'power655', 'mega645', 'max3d'}
@@ -303,6 +305,117 @@ def get_fixed_odds():
         },
         'max3d': max3d_out,
         'keno_level10': keno_level10_value(),
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+def _extract_draw_numbers(raw_data) -> list[list[int]]:
+    records = raw_data.get('draws', []) if isinstance(raw_data, dict) else (raw_data or [])
+    return [
+        r['numbers']
+        for r in records
+        if isinstance(r, dict) and isinstance(r.get('numbers'), list)
+    ]
+
+
+@app.route('/api/evaluation/<game_type>')
+def get_evaluation(game_type):
+    """Return walk-forward evaluation metrics & randomness diagnostics for a game."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    refresh = request.args.get('refresh', '').lower() in ('1', 'true', 'yes')
+    eval_path = os.path.join(DATA_DIR, f'{game_type}_evaluation.json')
+    if not refresh and os.path.exists(eval_path):
+        with open(eval_path, 'r', encoding='utf-8') as f:
+            payload = json.load(f)
+        if isinstance(payload, dict):
+            payload.setdefault('source', 'cached')
+        return jsonify(payload)
+
+    try:
+        test_size = min(2000, max(20, int(request.args.get('test_size', 200))))
+        retrain_every = min(500, max(10, int(request.args.get('retrain_every', 50))))
+    except ValueError:
+        return jsonify({'error': 'Invalid numeric query parameters'}), 400
+
+    draws = _extract_draw_numbers(load_data(f'{game_type}.json'))
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+    if len(draws) < 105:
+        return jsonify({'error': f'Need at least 105 draws for walk-forward evaluation (have {len(draws)})'}), 400
+
+    report = evaluate_game(
+        game_type,
+        draws,
+        test_size=test_size,
+        retrain_every=retrain_every,
+        include_ml=False,
+    )
+    report['source'] = 'computed'
+    report['ml_included'] = False
+    report['generated_at'] = datetime.now().isoformat()
+    return jsonify(report)
+
+
+def _parse_ticket_numbers(game_type: str) -> tuple[list[int] | None, tuple | None]:
+    spec = GAME_SPECS[game_type]
+    raw_nums = None
+    if request.method == 'POST':
+        body = request.get_json(silent=True)
+        if isinstance(body, dict):
+            raw_nums = body.get('numbers')
+    if raw_nums is None:
+        raw_param = request.args.get('numbers')
+        if raw_param:
+            raw_nums = [part.strip() for part in raw_param.split(',') if part.strip()]
+
+    if not isinstance(raw_nums, list):
+        return None, (jsonify({'error': 'Provide ticket numbers as JSON {"numbers": [...]} or ?numbers=...'}), 400)
+
+    try:
+        parsed = [int(x) for x in raw_nums]
+    except (TypeError, ValueError):
+        return None, (jsonify({'error': 'All ticket numbers must be integers'}), 400)
+
+    pick, pool = spec['pick'], spec['pool']
+    if len(parsed) != pick or len(set(parsed)) != pick:
+        return None, (jsonify({'error': f'{game_type} requires {pick} distinct numbers'}), 400)
+    if any(n < 1 or n > pool for n in parsed):
+        return None, (jsonify({'error': f'{game_type} numbers must be within 1..{pool}'}), 400)
+    return sorted(parsed), None
+
+
+@app.route('/api/backtest-ticket/<game_type>', methods=['GET', 'POST'])
+def backtest_ticket(game_type):
+    """Score a candidate ticket against historical draws with prize P/L and z-test stats."""
+    if err := _validate_game_type(game_type, set(PRIZE_TABLE)):
+        return err
+
+    ticket, err_resp = _parse_ticket_numbers(game_type)
+    if err_resp is not None:
+        return err_resp
+
+    spec = GAME_SPECS[game_type]
+    drawn, pool, pick = spec['drawn'], spec['pool'], spec['pick']
+    draws = [d[:drawn] for d in _extract_draw_numbers(load_data(f'{game_type}.json')) if len(d) >= drawn]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    matches = [count_matches(ticket, d, is_digit=False) for d in draws]
+    prizes = [lookup_prize(game_type, m) for m in matches]
+    distribution: dict[str, int] = {}
+    for m in matches:
+        key = str(m)
+        distribution[key] = distribution.get(key, 0) + 1
+
+    return jsonify({
+        'game_type': game_type,
+        'ticket': ticket,
+        'draws_tested': len(draws),
+        'summary': summarize(prizes, matches),
+        'skill_test': skill_test(matches, pool, drawn, pick),
+        'match_distribution': distribution,
         'generated_at': datetime.now().isoformat(),
     })
 
