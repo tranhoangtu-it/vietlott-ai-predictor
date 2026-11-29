@@ -192,6 +192,7 @@ function initTicketBacktester() {
     const btnRun = document.getElementById('btnRunBacktest');
     const btnRand = document.getElementById('btnRandomBacktest');
     const btnHot = document.getElementById('btnHotBacktest');
+    const btnCold = document.getElementById('btnColdBacktest');
     const btnOverdue = document.getElementById('btnOverdueBacktest');
     const btnBalanced = document.getElementById('btnBalancedBacktest');
     const btnSpread = document.getElementById('btnSpreadBacktest');
@@ -245,6 +246,54 @@ function initTicketBacktester() {
                     picked = gaps.most_frequent
                         .slice(0, spec.pick)
                         .map(r => r.number)
+                        .sort((a, b) => a - b);
+                }
+            }
+
+            if (picked.length === spec.pick) {
+                input.value = picked.join(', ');
+                await runClientTicketBacktest();
+            }
+        });
+    }
+
+    if (btnCold) {
+        btnCold.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            let picked = [];
+            try {
+                const gaps = await fetchJSON(`/api/gaps/${encodeURIComponent(game)}`);
+                if (Array.isArray(gaps?.numbers) && gaps.numbers.length >= spec.pick) {
+                    picked = [...gaps.numbers]
+                        .sort((a, b) => (a.count - b.count) || (a.number - b.number))
+                        .slice(0, spec.pick)
+                        .map(r => r.number)
+                        .sort((a, b) => a - b);
+                }
+            } catch (_) {
+                // fallback to static JSON below
+            }
+
+            if (picked.length < spec.pick) {
+                const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+                const recent = (Array.isArray(history) ? history : history?.draws || [])
+                    .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                    .filter(d => d.length >= spec.drawn)
+                    .slice(0, 100);
+                if (recent.length > 0) {
+                    const counts = new Map();
+                    for (const d of recent) {
+                        for (const num of d) {
+                            if (num >= 1 && num <= spec.pool) {
+                                counts.set(num, (counts.get(num) || 0) + 1);
+                            }
+                        }
+                    }
+                    picked = Array.from({ length: spec.pool }, (_, i) => ({ num: i + 1, count: counts.get(i + 1) || 0 }))
+                        .sort((a, b) => (a.count - b.count) || (a.num - b.num))
+                        .slice(0, spec.pick)
+                        .map(r => r.num)
                         .sort((a, b) => a - b);
                 }
             }

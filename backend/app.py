@@ -1140,6 +1140,74 @@ def get_decades(game_type):
     })
 
 
+@app.route('/api/positions/<game_type>')
+def get_positions(game_type):
+    """Return sorted-position quantiles, modal ball per slot, and last-digit (0..9) distribution."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    positions = []
+    for idx in range(drawn):
+        col = sorted(d[idx] for d in draws)
+        freq = Counter(col)
+        top_num, top_cnt = sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        positions.append({
+            'position': idx + 1,
+            'min': col[0],
+            'max': col[-1],
+            'mean': round(sum(col) / total, 2),
+            'median': round(_sorted_quantile(col, 0.5), 2),
+            'p10': round(_sorted_quantile(col, 0.1), 2),
+            'p90': round(_sorted_quantile(col, 0.9), 2),
+            'most_common': {
+                'number': top_num,
+                'count': top_cnt,
+                'pct': round(top_cnt * 100.0 / total, 2),
+            },
+        })
+
+    total_balls = total * drawn
+    digit_counts = Counter(n % 10 for d in draws for n in d)
+    last_digits = [
+        {
+            'digit': digit,
+            'hits': digit_counts[digit],
+            'share_pct': round(digit_counts[digit] * 100.0 / total_balls, 2),
+        }
+        for digit in range(10)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'positions': positions,
+        'last_digits': last_digits,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

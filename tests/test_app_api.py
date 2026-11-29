@@ -456,6 +456,40 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(limited.status_code, 200)
                 self.assertEqual(limited.get_json()['total_draws'], 1)
 
+    def test_positions_endpoint_computes_slot_quantiles_and_last_digits(self):
+        self.assertEqual(self.client.get('/api/positions/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/positions/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 10, 20, 30, 40, 45]},
+                {'draw_id': '002', 'numbers': [2, 10, 25, 31, 41, 44]},
+                {'draw_id': '003', 'numbers': [1, 12, 22, 32, 42, 45]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/positions/power655').status_code, 404)
+
+                res = self.client.get('/api/positions/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                positions = data['positions']
+                self.assertEqual(len(positions), 6)
+                self.assertEqual((positions[0]['min'], positions[0]['max']), (1, 2))
+                self.assertEqual(positions[0]['most_common'], {'number': 1, 'count': 2, 'pct': 66.67})
+                self.assertEqual(positions[5]['most_common'], {'number': 45, 'count': 2, 'pct': 66.67})
+                digits = {row['digit']: row for row in data['last_digits']}
+                self.assertEqual((digits[0]['hits'], digits[0]['share_pct']), (5, 27.78))
+                self.assertEqual(digits[1]['hits'], 4)
+                self.assertEqual(digits[2]['hits'], 5)
+                self.assertEqual(digits[5]['hits'], 3)
+                self.assertEqual(sum(d['hits'] for d in data['last_digits']), 18)
+
+                limited = self.client.get('/api/positions/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                self.assertEqual(limited.get_json()['total_draws'], 2)
+
 
 if __name__ == '__main__':
     unittest.main()
