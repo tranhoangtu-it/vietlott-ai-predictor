@@ -60,6 +60,7 @@ python -m unittest discover tests
 | `GET /api/fixed-odds` | Exact theoretical & realized returns for Bingo18, Max 3D, and Keno level 10 |
 | `GET /api/evaluation/<game_type>` | Walk-forward strategy comparison & randomness chi-square/repeat diagnostics |
 | `GET`/`POST /api/backtest-ticket/<game_type>` | Score a custom ticket across real draw history with P/L & hypergeometric z-test |
+| `GET /api/gaps/<game_type>` | Per-number frequency & overdue draw-gap analytics (`power655`, `mega645`, `power535`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

@@ -80,10 +80,12 @@ function initButtons() {
     const btnPrev = document.getElementById('btnPrevPage');
     const btnNext = document.getElementById('btnNextPage');
     const btnExportCsv = document.getElementById('btnExportHistoryCsv');
+    const historySearch = document.getElementById('historySearchInput');
     if (btnRefresh) btnRefresh.addEventListener('click', () => { predictionsData = null; loadDashboard(); });
     if (btnPrev) btnPrev.addEventListener('click', () => { if (currentPage > 1) { currentPage--; loadHistory(); } });
     if (btnNext) btnNext.addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; loadHistory(); } });
     if (btnExportCsv) btnExportCsv.addEventListener('click', exportHistoryCsv);
+    if (historySearch) historySearch.addEventListener('input', () => { currentPage = 1; loadHistory(); });
     initAutoplayPagination();
 }
 
@@ -303,9 +305,32 @@ function renderMethodComparison() {
 // ============================================
 // History
 // ============================================
+function getFilteredHistoryDraws(allDraws) {
+    if (!Array.isArray(allDraws)) return [];
+    const inputEl = document.getElementById('historySearchInput');
+    const query = inputEl ? inputEl.value.trim().toLowerCase() : '';
+    if (!query) return allDraws;
+    return allDraws.filter(d => {
+        const idStr = String(d.draw_id || d.id || '').toLowerCase();
+        const dateStr = String(d.date || '').toLowerCase();
+        const numsStr = (d.numbers || []).map(n => String(n).padStart(2, '0')).join(' ').toLowerCase();
+        const rawNumsStr = (d.numbers || []).join(' ').toLowerCase();
+        return idStr.includes(query) || dateStr.includes(query) || numsStr.includes(query) || rawNumsStr.includes(query);
+    });
+}
+
 async function loadHistory() {
-    const all = await loadHistoryData();
-    if (!all?.length) { document.getElementById('historyTable').innerHTML = '<p style="text-align:center;color:var(--text-muted)">Chưa có.</p>'; return; }
+    const raw = await loadHistoryData();
+    const all = getFilteredHistoryDraws(raw);
+    if (!all.length) {
+        totalPages = 1;
+        currentPage = 1;
+        document.getElementById('pageInfo').textContent = '0/0';
+        document.getElementById('historyTable').innerHTML = raw?.length
+            ? '<p style="text-align:center;color:var(--text-muted)">Không tìm thấy kỳ quay phù hợp.</p>'
+            : '<p style="text-align:center;color:var(--text-muted)">Chưa có.</p>';
+        return;
+    }
     const pp = 20;
     totalPages = Math.ceil(all.length / pp);
     if (currentPage > totalPages) currentPage = totalPages;
@@ -336,8 +361,8 @@ function renderHistory(draws) {
 }
 
 async function exportHistoryCsv() {
-    const draws = await loadHistoryData();
-    if (!draws?.length) return;
+    const draws = getFilteredHistoryDraws(await loadHistoryData());
+    if (!draws.length) return;
     const csvEscape = (v) => {
         const s = v === null || v === undefined ? '' : String(v);
         return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

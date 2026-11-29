@@ -474,6 +474,51 @@ def backtest_ticket(game_type):
     })
 
 
+@app.route('/api/gaps/<game_type>')
+def get_number_gaps(game_type):
+    """Return per-ball frequency and draw-gap (overdue) statistics using stdlib only."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = [d[:drawn] for d in _extract_draw_numbers(load_data(f'{game_type}.json')) if len(d) >= drawn]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    counts = {n: 0 for n in range(1, pool + 1)}
+    last_seen_from_latest: dict[int, int] = {}
+    total_draws = len(draws)
+    for gap, draw in enumerate(reversed(draws)):
+        for num in draw:
+            if 1 <= num <= pool:
+                counts[num] += 1
+                if num not in last_seen_from_latest:
+                    last_seen_from_latest[num] = gap
+
+    stats = [
+        {
+            'number': n,
+            'count': counts[n],
+            'frequency_pct': round((counts[n] / total_draws) * 100.0, 2),
+            'gap_draws': last_seen_from_latest.get(n, total_draws),
+        }
+        for n in range(1, pool + 1)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': total_draws,
+        'most_overdue': sorted(stats, key=lambda r: (-r['gap_draws'], r['number']))[:10],
+        'most_frequent': sorted(stats, key=lambda r: (-r['count'], r['number']))[:10],
+        'least_frequent': sorted(stats, key=lambda r: (r['count'], r['number']))[:10],
+        'numbers': stats,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

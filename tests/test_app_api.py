@@ -179,6 +179,32 @@ class AppApiTests(unittest.TestCase):
                 self.assertTrue(lines[1].startswith('00102,2026-11-29,13 14 15 16 17 18,44,,93'))
                 self.assertTrue(lines[2].startswith('00101,2026-11-28,7 8 9 10 11 12,33,,57'))
 
+    def test_gaps_endpoint_computes_overdue_and_frequency(self):
+        bad_game = self.client.get('/api/gaps/max3d')
+        self.assertEqual(bad_game.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 3 draws oldest->newest; number 1 last drawn at index 0 -> gap 2; number 45 drawn latest -> gap 0
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                {'draw_id': '002', 'numbers': [2, 3, 4, 5, 6, 7]},
+                {'draw_id': '003', 'numbers': [10, 11, 12, 13, 14, 45]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                resp = self.client.get('/api/gaps/mega645')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['total_draws'], 3)
+                self.assertEqual(payload['pool'], 45)
+                by_num = {item['number']: item for item in payload['numbers']}
+                self.assertEqual(by_num[1]['gap_draws'], 2)
+                self.assertEqual(by_num[1]['count'], 1)
+                self.assertEqual(by_num[45]['gap_draws'], 0)
+                self.assertEqual(by_num[44]['gap_draws'], 3)
+                self.assertEqual(payload['most_frequent'][0]['number'], 2)
+                self.assertEqual(payload['most_frequent'][0]['count'], 2)
+
 
 if __name__ == '__main__':
     unittest.main()
