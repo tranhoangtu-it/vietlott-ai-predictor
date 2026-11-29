@@ -90,7 +90,7 @@ class AppApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             draws = [{'numbers': [((i * 7 + j) % 55) + 1 for j in range(6)]} for i in range(120)]
             Path(tmpdir, 'power655.json').write_text(json.dumps(draws), encoding='utf-8')
-            with patch('backend.app.DATA_DIR', tmpdir):
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
                 resp = self.client.get('/api/evaluation/power655?test_size=20&retrain_every=10')
                 self.assertEqual(resp.status_code, 200)
                 payload = resp.get_json()
@@ -115,7 +115,7 @@ class AppApiTests(unittest.TestCase):
                 {'numbers': [2, 8, 16, 29, 40, 53]},
             ]
             Path(tmpdir, 'power655.json').write_text(json.dumps(draws), encoding='utf-8')
-            with patch('backend.app.DATA_DIR', tmpdir):
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
                 ok = self.client.post('/api/backtest-ticket/power655', json={'numbers': [1, 7, 15, 28, 39, 52]})
                 self.assertEqual(ok.status_code, 200)
                 payload = ok.get_json()
