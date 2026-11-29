@@ -198,6 +198,7 @@ function initTicketBacktester() {
     const btnSpread = document.getElementById('btnSpreadBacktest');
     const btnHotPair = document.getElementById('btnHotPairBacktest');
     const btnPrimeMix = document.getElementById('btnPrimeMixBacktest');
+    const btnBellSum = document.getElementById('btnBellSumBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -473,6 +474,28 @@ function initTicketBacktester() {
                 ...sampleFrom(composites, spec.pick - primeNeed),
             ].sort((a, b) => a - b);
             input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnBellSum) {
+        btnBellSum.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const expectedMean = (spec.pick * (spec.pool + 1)) / 2;
+            const expectedStd = Math.sqrt((spec.pick * (spec.pool + 1) * (spec.pool - spec.pick)) / 12);
+            const allNums = Array.from({ length: spec.pool }, (_, idx) => idx + 1);
+            let bestTicket = sampleFrom(allNums, spec.pick);
+            let bestDiff = Math.abs(bestTicket.reduce((a, b) => a + b, 0) - expectedMean);
+            for (let attempt = 0; attempt < 60; attempt++) {
+                const candidate = sampleFrom(allNums, spec.pick);
+                const diff = Math.abs(candidate.reduce((a, b) => a + b, 0) - expectedMean);
+                if (diff < bestDiff) {
+                    bestTicket = candidate;
+                    bestDiff = diff;
+                }
+                if (diff <= 0.5 * expectedStd) break;
+            }
+            input.value = bestTicket.sort((a, b) => a - b).join(', ');
             await runClientTicketBacktest();
         });
     }

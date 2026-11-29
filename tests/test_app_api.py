@@ -563,6 +563,38 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual((r0['residue'], r0['count'], r0['pool_numbers']), (0, 1, 9))
                 self.assertEqual(r0['expected_share_pct'], 20.0)
 
+    def test_sum_ranges_endpoint_computes_theoretical_bell_and_buckets(self):
+        self.assertEqual(self.client.get('/api/sum-ranges/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/sum-ranges/mega645?bucket_size=4').status_code, 400)
+        self.assertEqual(self.client.get('/api/sum-ranges/mega645?bucket_size=abc').status_code, 400)
+        self.assertEqual(self.client.get('/api/sum-ranges/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},       # sum = 21
+                {'draw_id': '002', 'numbers': [10, 20, 21, 25, 30, 32]}, # sum = 138
+                {'draw_id': '003', 'numbers': [40, 41, 42, 43, 44, 45]}, # sum = 255
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/sum-ranges/power655').status_code, 404)
+
+                res = self.client.get('/api/sum-ranges/mega645?bucket_size=50')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual((data['total_draws'], data['bucket_size']), (3, 50))
+                self.assertEqual(data['theoretical']['min_possible'], 21)
+                self.assertEqual(data['theoretical']['max_possible'], 255)
+                self.assertEqual(data['theoretical']['expected_mean'], 138.0)
+                self.assertEqual((data['observed']['min'], data['observed']['max']), (21, 255))
+                self.assertEqual(data['observed']['mean'], 138.0)
+                self.assertEqual(data['observed']['mean_z_score'], 0.0)
+                self.assertEqual(sum(b['count'] for b in data['buckets']), 3)
+
+                lim = self.client.get('/api/sum-ranges/mega645?bucket_size=50&limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['observed']['min'], 255)
+
 
 if __name__ == '__main__':
     unittest.main()

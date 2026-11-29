@@ -6,6 +6,7 @@ from flask_cors import CORS
 import csv
 import io
 import json
+import math
 import os
 import random
 import statistics
@@ -1382,6 +1383,90 @@ def get_modulo(game_type):
         'total_numbers': total_numbers,
         'chi_square': round(chi_square, 4),
         'residues': residues,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/sum-ranges/<game_type>')
+def get_sum_ranges(game_type):
+    """Return draw sum histogram buckets and theoretical uniform bell-curve moments (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    raw_bucket = request.args.get('bucket_size')
+    if raw_bucket is None or raw_bucket.strip() == '':
+        bucket_size = 20
+    else:
+        try:
+            bucket_size = int(raw_bucket.strip())
+        except ValueError:
+            return jsonify({'error': 'bucket_size must be an integer between 5 and 100'}), 400
+        if bucket_size < 5 or bucket_size > 100:
+            return jsonify({'error': 'bucket_size must be an integer between 5 and 100'}), 400
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    sums = [sum(d) for d in draws]
+    sorted_sums = sorted(sums)
+    obs_mean = sum(sums) / total
+
+    min_possible = drawn * (drawn + 1) // 2
+    max_possible = drawn * (2 * pool - drawn + 1) // 2
+    expected_mean = drawn * (pool + 1) / 2.0
+    expected_std = math.sqrt((drawn * (pool + 1) * (pool - drawn)) / 12.0)
+    se = (expected_std / math.sqrt(total)) if total > 0 else 0.0
+    mean_z = ((obs_mean - expected_mean) / se) if se > 0 else 0.0
+
+    buckets = []
+    for lo in range(min_possible, max_possible + 1, bucket_size):
+        hi = min(max_possible, lo + bucket_size - 1)
+        cnt = sum(1 for s in sums if lo <= s <= hi)
+        buckets.append({
+            'label': f'{lo}-{hi}',
+            'min_sum': lo,
+            'max_sum': hi,
+            'count': cnt,
+            'share_pct': round((cnt / total) * 100.0, 2),
+        })
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'bucket_size': bucket_size,
+        'limit': limit,
+        'total_draws': total,
+        'theoretical': {
+            'min_possible': min_possible,
+            'max_possible': max_possible,
+            'expected_mean': round(expected_mean, 2),
+            'expected_std': round(expected_std, 2),
+        },
+        'observed': {
+            'min': sorted_sums[0],
+            'max': sorted_sums[-1],
+            'mean': round(obs_mean, 2),
+            'median': round(_sorted_quantile(sorted_sums, 0.5), 2),
+            'mean_z_score': round(mean_z, 3),
+        },
+        'buckets': buckets,
         'generated_at': datetime.now().isoformat(),
     })
 

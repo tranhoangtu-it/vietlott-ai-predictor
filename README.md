@@ -65,6 +65,7 @@ python -m unittest discover tests
 | `GET /api/positions/<game_type>` | Sorted-slot quantiles (`p10`/`p50`/`p90`) & last-digit distribution |
 | `GET /api/deltas/<game_type>` | Adjacent sorted-ball delta gaps & prime-count distribution (`?limit=`) |
 | `GET /api/modulo/<game_type>` | Modulo residue counts & chi-square uniformity diagnostics (`?divisor=2..20`, `?limit=`) |
+| `GET /api/sum-ranges/<game_type>` | Ticket sum-range histogram & theoretical hypergeometric bell moments (`?bucket_size=5..100`, `?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
