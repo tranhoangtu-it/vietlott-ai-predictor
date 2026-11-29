@@ -45,6 +45,17 @@ python build.py            # full pipeline → static site in dist/
 python -m unittest discover tests
 ```
 
+### API Endpoints (`backend/app.py`)
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/status` | System readiness & dataset availability |
+| `GET /api/predictions/<game_type>` | Latest model predictions (`power655`, `mega645`, `max3d`) |
+| `GET /api/history/<game_type>` | Paginated draw history (`page`, `per_page`) |
+| `GET /api/analysis/<game_type>` | Statistical distribution & frequency metrics |
+| `GET /api/economics` | After-tax expected value (`ticket_value`) & `kelly_fraction` |
+| `GET /api/bankroll-risk/<game_type>` | Monte Carlo bankroll ruin quantiles (`power655`, `mega645`) |
+
 ## What the real data says (as of 2026-10-29)
 
 Walk-forward test on the last 300 real draws per game, each model seeing only earlier draws:

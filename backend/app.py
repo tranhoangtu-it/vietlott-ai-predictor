@@ -12,10 +12,21 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from scraper import collect_all_data, load_data, DATA_DIR
-from ai_engine import EnsemblePredictor, train_and_predict_all
+from bankroll_risk import kelly_fraction, simulate_bankroll_ruin
+from ticket_economics import GAMES, TICKET_PRICE, ticket_value
+
+VALID_GAME_TYPES = {'power655', 'mega645', 'max3d'}
+RISK_GAME_TYPES = {'power655', 'mega645'}
 
 app = Flask(__name__, static_folder='../frontend', static_url_path='')
 CORS(app)
+
+
+def _validate_game_type(game_type: str, allowed: set[str] | None = None):
+    valid = allowed if allowed is not None else VALID_GAME_TYPES
+    if game_type not in valid:
+        return jsonify({'error': f'Unsupported game_type: {game_type}'}), 400
+    return None
 
 
 @app.route('/')
@@ -64,6 +75,7 @@ def api_collect_data():
 def api_train():
     """Train all AI models and generate predictions"""
     try:
+        from ai_engine import train_and_predict_all
         results = train_and_predict_all()
         return jsonify({
             'success': True,
@@ -77,6 +89,8 @@ def api_train():
 @app.route('/api/predictions/<game_type>')
 def get_predictions(game_type):
     """Get predictions for a specific game type"""
+    if err := _validate_game_type(game_type):
+        return err
     # Try loading from cache or file
     pred_path = os.path.join(DATA_DIR, 'predictions.json')
     if os.path.exists(pred_path):
@@ -102,11 +116,16 @@ def get_all_predictions():
 @app.route('/api/history/<game_type>')
 def get_history(game_type):
     """Get historical draw data"""
+    if err := _validate_game_type(game_type):
+        return err
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+        per_page = min(100, max(1, int(request.args.get('per_page', 20))))
+    except ValueError:
+        return jsonify({'error': 'Invalid pagination parameters'}), 400
+
     data = load_data(f'{game_type}.json')
     if data:
-        page = int(request.args.get('page', 1))
-        per_page = int(request.args.get('per_page', 20))
-
         # Reverse to show newest first
         data_reversed = list(reversed(data))
         start = (page - 1) * per_page
@@ -126,6 +145,8 @@ def get_history(game_type):
 @app.route('/api/analysis/<game_type>')
 def get_analysis(game_type):
     """Get statistical analysis for a game type"""
+    if err := _validate_game_type(game_type):
+        return err
     analysis_path = os.path.join(DATA_DIR, f'{game_type}_analysis.json')
     if os.path.exists(analysis_path):
         with open(analysis_path, 'r', encoding='utf-8') as f:
@@ -149,7 +170,10 @@ def get_analysis(game_type):
 @app.route('/api/quick-predict/<game_type>', methods=['POST'])
 def quick_predict(game_type):
     """Generate a quick new prediction without full retraining"""
+    if err := _validate_game_type(game_type):
+        return err
     try:
+        from ai_engine import EnsemblePredictor
         ensemble = EnsemblePredictor(game_type)
         draws = ensemble.load_data()
 
@@ -168,6 +192,75 @@ def quick_predict(game_type):
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/economics')
+def get_economics():
+    """Return exact after-tax EV and optimal Kelly stake fraction per jackpot game."""
+    try:
+        jackpot_override = request.args.get('jackpot')
+        tickets_sold_raw = request.args.get('tickets_sold') or request.args.get('expected_winners')
+        jackpot_val = float(jackpot_override) if jackpot_override is not None else None
+        tickets_sold = float(tickets_sold_raw) if tickets_sold_raw is not None else None
+        if jackpot_val is not None and jackpot_val < 0:
+            return jsonify({'error': 'jackpot must be non-negative'}), 400
+        if tickets_sold is not None and tickets_sold < 0:
+            return jsonify({'error': 'tickets_sold must be non-negative'}), 400
+    except ValueError:
+        return jsonify({'error': 'Invalid numeric query parameters'}), 400
+
+    games_out = {}
+    for game_type in sorted(RISK_GAME_TYPES):
+        jp = jackpot_val if jackpot_val is not None else float(GAMES[game_type]['min_jackpot'])
+        ev = ticket_value(game_type, jackpot=jp, tickets_sold=tickets_sold)
+        kelly = kelly_fraction(game_type, jackpot=jp, tickets_sold=tickets_sold)
+        games_out[game_type] = {
+            **ev,
+            'jackpot_vnd': jp,
+            'kelly_fraction': kelly,
+        }
+
+    return jsonify({
+        'ticket_price': TICKET_PRICE,
+        'games': games_out,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/bankroll-risk/<game_type>')
+def get_bankroll_risk(game_type):
+    """Run deterministic Monte Carlo bankroll ruin simulation for a jackpot game."""
+    if err := _validate_game_type(game_type, RISK_GAME_TYPES):
+        return err
+    try:
+        bankroll = int(request.args.get('bankroll', 1_000_000))
+        if bankroll <= 0:
+            return jsonify({'error': 'bankroll must be positive'}), 400
+        tickets_per_draw = min(50, max(1, int(request.args.get('tickets_per_draw', 1))))
+        max_draws = min(520, max(1, int(request.args.get('max_draws', 104))))
+        simulations = min(2000, max(50, int(request.args.get('simulations', 500))))
+        seed = int(request.args.get('seed', 42))
+        jackpot_raw = request.args.get('jackpot')
+        jackpot = int(float(jackpot_raw)) if jackpot_raw is not None else None
+        if jackpot is not None and jackpot < 0:
+            return jsonify({'error': 'jackpot must be non-negative'}), 400
+    except ValueError:
+        return jsonify({'error': 'Invalid numeric query parameters'}), 400
+
+    report = simulate_bankroll_ruin(
+        game_type=game_type,
+        budget_vnd=bankroll,
+        draws=max_draws,
+        tickets_per_draw=tickets_per_draw,
+        jackpot=jackpot,
+        trials=simulations,
+        seed=seed,
+    )
+    return jsonify({
+        'game_type': game_type,
+        **report,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 if __name__ == '__main__':
     print("\n" + "=" * 60)
     print("  VIETLOTT AI PREDICTOR SERVER")
@@ -181,6 +274,7 @@ if __name__ == '__main__':
     # Auto-train if predictions don't exist
     if not os.path.exists(os.path.join(DATA_DIR, 'predictions.json')):
         print("\nTraining AI models...")
+        from ai_engine import train_and_predict_all
         train_and_predict_all()
 
     print("\n🚀 Server starting at http://localhost:5000")
