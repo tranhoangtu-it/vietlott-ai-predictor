@@ -633,6 +633,41 @@ class AppApiTests(unittest.TestCase):
                 self.assertIsNone(lim.get_json()['neighbor_carryover'])
                 self.assertEqual(lim.get_json()['total_draws'], 1)
 
+    def test_digit_endings_endpoint_computes_distinct_endings_and_digit_presence(self):
+        self.assertEqual(self.client.get('/api/digit-endings/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/digit-endings/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/digit-endings/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 12, 23, 34, 45, 16]},  # 6 distinct endings
+                    {'draw_id': '002', 'numbers': [2, 12, 22, 34, 44, 39]},  # endings {2,4,9} -> 3 distinct
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/digit-endings/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['all_distinct_ending_draws'], 1)
+                self.assertEqual(data['all_distinct_ending_share_pct'], 50.0)
+                self.assertEqual(data['same_ending_pair_draws'], 1)
+                self.assertEqual(data['same_ending_pair_share_pct'], 50.0)
+                self.assertEqual(data['distinct_ending_distribution'], [
+                    {'distinct_endings': 3, 'count': 1, 'share_pct': 50.0},
+                    {'distinct_endings': 6, 'count': 1, 'share_pct': 50.0},
+                ])
+                digit2 = next(r for r in data['digit_frequency'] if r['digit'] == 2)
+                self.assertEqual(digit2['hits'], 4)
+                self.assertEqual(digit2['draws_present'], 2)
+                self.assertEqual(digit2['share_pct'], 33.33)
+
+                lim = self.client.get('/api/digit-endings/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['all_distinct_ending_draws'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

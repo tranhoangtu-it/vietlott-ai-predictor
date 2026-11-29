@@ -200,6 +200,7 @@ function initTicketBacktester() {
     const btnPrimeMix = document.getElementById('btnPrimeMixBacktest');
     const btnBellSum = document.getElementById('btnBellSumBacktest');
     const btnNoAdjacent = document.getElementById('btnNoAdjacentBacktest');
+    const btnDistinctEndings = document.getElementById('btnDistinctEndingsBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -514,6 +515,34 @@ function initTicketBacktester() {
                 ? [...pickedSet].sort((a, b) => a - b).map((v, idx) => v + idx)
                 : Array.from({ length: spec.pick }, (_, idx) => Math.min(spec.pool, 1 + idx * 2));
             input.value = ticket.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnDistinctEndings) {
+        btnDistinctEndings.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const byDigit = Array.from({ length: 10 }, () => []);
+            for (let n = 1; n <= spec.pool; n++) {
+                byDigit[n % 10].push(n);
+            }
+            const chosenDigits = sampleFrom([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], Math.min(spec.pick, 10));
+            const picked = [];
+            for (const d of chosenDigits) {
+                const bucket = byDigit[d];
+                if (bucket.length > 0) {
+                    picked.push(bucket[Math.floor(Math.random() * bucket.length)]);
+                }
+            }
+            if (picked.length < spec.pick) {
+                const chosenSet = new Set(picked);
+                const extras = sampleFrom(
+                    Array.from({ length: spec.pool }, (_, i) => i + 1).filter(n => !chosenSet.has(n)),
+                    spec.pick - picked.length,
+                );
+                picked.push(...extras);
+            }
+            input.value = picked.sort((a, b) => a - b).join(', ');
             await runClientTicketBacktest();
         });
     }

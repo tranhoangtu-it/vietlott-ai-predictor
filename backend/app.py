@@ -1580,6 +1580,74 @@ def get_consecutive(game_type):
     })
 
 
+@app.route('/api/digit-endings/<game_type>')
+def get_digit_endings(game_type):
+    """Return unit-digit (0..9) ending frequencies and same-ending collision stats (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    total_balls = total * drawn
+    digit_hits: Counter[int] = Counter()
+    digit_draws_present: Counter[int] = Counter()
+    distinct_counts: Counter[int] = Counter()
+    all_distinct_draws = 0
+
+    for draw in draws:
+        endings = [n % 10 for n in draw]
+        unique_endings = set(endings)
+        distinct_cnt = len(unique_endings)
+        distinct_counts[distinct_cnt] += 1
+        if distinct_cnt == drawn:
+            all_distinct_draws += 1
+        for d in endings:
+            digit_hits[d] += 1
+        for d in unique_endings:
+            digit_draws_present[d] += 1
+
+    same_ending_pair_draws = total - all_distinct_draws
+    distinct_dist = [
+        {
+            'distinct_endings': k,
+            'count': cnt,
+            'share_pct': round((cnt / total) * 100.0, 2),
+        }
+        for k, cnt in sorted(distinct_counts.items())
+    ]
+    digit_freq = [
+        {
+            'digit': d,
+            'hits': digit_hits[d],
+            'draws_present': digit_draws_present[d],
+            'share_pct': round((digit_hits[d] / total_balls) * 100.0, 2),
+        }
+        for d in range(10)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'all_distinct_ending_draws': all_distinct_draws,
+        'all_distinct_ending_share_pct': round((all_distinct_draws / total) * 100.0, 2),
+        'same_ending_pair_draws': same_ending_pair_draws,
+        'same_ending_pair_share_pct': round((same_ending_pair_draws / total) * 100.0, 2),
+        'distinct_ending_distribution': distinct_dist,
+        'digit_frequency': digit_freq,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
