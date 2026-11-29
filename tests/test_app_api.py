@@ -706,6 +706,43 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.get_json()['total_draws'], 1)
                 self.assertEqual(lim.get_json()['balanced_draws'], 0)
 
+    def test_spread_endpoint_computes_observed_and_theoretical_span_stats(self):
+        self.assertEqual(self.client.get('/api/spread/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/spread/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/spread/power655').status_code, 404)
+
+                # mega645 max_possible_span=44 -> tight < 22, 22 <= moderate <= 33, wide > 33
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 3, 5, 7, 9, 15]},      # span=14 (tight)
+                    {'draw_id': '002', 'numbers': [5, 10, 15, 20, 25, 35]},  # span=30 (moderate)
+                    {'draw_id': '003', 'numbers': [2, 10, 18, 26, 34, 42]},  # span=40 (wide)
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/spread/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['min_possible_span'], 5)
+                self.assertEqual(data['max_possible_span'], 44)
+                self.assertEqual(data['theoretical_mean_span'], 32.86)
+                self.assertEqual(data['mean_span'], 28.0)
+                self.assertEqual(data['median_span'], 30.0)
+                self.assertEqual(data['min_span'], 14)
+                self.assertEqual(data['max_span'], 40)
+                self.assertEqual(data['span_bands'], [
+                    {'band': 'tight', 'count': 1, 'share_pct': 33.33},
+                    {'band': 'moderate', 'count': 1, 'share_pct': 33.33},
+                    {'band': 'wide', 'count': 1, 'share_pct': 33.33},
+                ])
+
+                lim = self.client.get('/api/spread/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['min_span'], 40)
+
 
 if __name__ == '__main__':
     unittest.main()

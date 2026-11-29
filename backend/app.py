@@ -1711,6 +1711,64 @@ def get_high_low_balance(game_type):
     })
 
 
+@app.route('/api/spread/<game_type>')
+def get_range_spread_analytics(game_type):
+    """Return draw min-to-max range span statistics vs theoretical order-statistic expectation."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    spans = [d[-1] - d[0] if len(d) >= 2 else 0 for d in draws]
+    min_possible_span = max(0, drawn - 1)
+    max_possible_span = max(1, pool - 1)
+    theo_mean_span = round(((drawn - 1) * (pool + 1)) / (drawn + 1), 2) if drawn >= 2 else 0.0
+
+    tight_upper = max_possible_span * 0.5
+    moderate_upper = max_possible_span * 0.75
+    band_counts = {'tight': 0, 'moderate': 0, 'wide': 0}
+    for span in spans:
+        if span < tight_upper:
+            band_counts['tight'] += 1
+        elif span <= moderate_upper:
+            band_counts['moderate'] += 1
+        else:
+            band_counts['wide'] += 1
+
+    span_bands = [
+        {
+            'band': band,
+            'count': band_counts[band],
+            'share_pct': round((band_counts[band] / total) * 100.0, 2),
+        }
+        for band in ('tight', 'moderate', 'wide')
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'min_possible_span': min_possible_span,
+        'max_possible_span': max_possible_span,
+        'theoretical_mean_span': theo_mean_span,
+        'mean_span': round(statistics.mean(spans), 2),
+        'median_span': round(float(statistics.median(spans)), 2),
+        'min_span': min(spans),
+        'max_span': max(spans),
+        'span_bands': span_bands,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

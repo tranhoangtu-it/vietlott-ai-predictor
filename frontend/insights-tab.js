@@ -202,6 +202,7 @@ function initTicketBacktester() {
     const btnNoAdjacent = document.getElementById('btnNoAdjacentBacktest');
     const btnDistinctEndings = document.getElementById('btnDistinctEndingsBacktest');
     const btnHighLow = document.getElementById('btnHighLowBacktest');
+    const btnWideSpan = document.getElementById('btnWideSpanBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -559,6 +560,24 @@ function initTicketBacktester() {
                 ...sampleFrom(lows, lowNeed),
                 ...sampleFrom(highs, spec.pick - lowNeed),
             ].sort((a, b) => a - b);
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnWideSpan) {
+        btnWideSpan.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const edgeWidth = Math.max(1, Math.floor(spec.pool / (spec.pick + 1)));
+            const lowCap = Math.min(edgeWidth, spec.pool - spec.pick + 1);
+            const highFloor = Math.max(lowCap + spec.pick - 1, spec.pool - edgeWidth + 1);
+            const first = Math.floor(Math.random() * lowCap) + 1;
+            const last = highFloor + Math.floor(Math.random() * (spec.pool - highFloor + 1));
+            const interior = [];
+            for (let n = first + 1; n < last; n++) {
+                interior.push(n);
+            }
+            const picked = [first, ...sampleFrom(interior, spec.pick - 2), last].sort((a, b) => a - b);
             input.value = picked.join(', ');
             await runClientTicketBacktest();
         });
