@@ -818,6 +818,38 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.get_json()['zero_prime_draws'], 0)
                 self.assertEqual(lim.get_json()['prime_heavy_draws'], 0)
 
+    def test_quadrants_endpoint_computes_four_zone_shares_and_exact_full_coverage_odds(self):
+        self.assertEqual(self.client.get('/api/quadrants/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/quadrants/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/quadrants/power655').status_code, 404)
+
+                # Mega 6/45 zones: [1..12], [13..23], [24..34], [35..45]
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 13, 24, 35, 36, 37]},   # hits all 4 zones, max=3
+                    {'draw_id': '002', 'numbers': [2, 3, 4, 14, 25, 26]},     # misses zone 4, max=3
+                    {'draw_id': '003', 'numbers': [5, 15, 27, 38, 39, 40]},   # hits all 4 zones, max=3
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/quadrants/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['full_coverage_draws'], 2)
+                self.assertEqual(data['full_coverage_share_pct'], 66.67)
+                self.assertEqual(data['theoretical_full_coverage_pct'], 43.3)
+                self.assertEqual([z['size'] for z in data['zones']], [12, 11, 11, 11])
+                self.assertAlmostEqual(sum(z['theoretical_ball_share_pct'] for z in data['zones']), 100.0, delta=0.1)
+
+                lim = self.client.get('/api/quadrants/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['full_coverage_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

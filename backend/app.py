@@ -1910,6 +1910,91 @@ def get_prime_balance_analytics(game_type):
     })
 
 
+@app.route('/api/quadrants/<game_type>')
+def get_quadrant_balance_analytics(game_type):
+    """Return 4-zone pool distribution and full-zone coverage odds via inclusion-exclusion."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    base, rem = divmod(pool, 4)
+    zones_meta = []
+    ball_to_zone = {}
+    cur = 1
+    for z in range(4):
+        size = base + (1 if z < rem else 0)
+        start, end = cur, cur + size - 1
+        zones_meta.append({'zone': z + 1, 'label': f'{start}-{end}', 'start': start, 'end': end, 'size': size})
+        for n in range(start, end + 1):
+            ball_to_zone[n] = z
+        cur = end + 1
+
+    zone_ball_counts = [0, 0, 0, 0]
+    full_coverage_draws = 0
+    max_zone_counts: Counter[int] = Counter()
+    for draw in draws:
+        per_draw = [0, 0, 0, 0]
+        for n in draw:
+            z_idx = ball_to_zone[n]
+            per_draw[z_idx] += 1
+            zone_ball_counts[z_idx] += 1
+        if all(c > 0 for c in per_draw):
+            full_coverage_draws += 1
+        max_zone_counts[max(per_draw)] += 1
+
+    total_combos = math.comb(pool, drawn)
+    zone_sizes = [z['size'] for z in zones_meta]
+    full_coverage_ways = 0
+    for mask in range(16):
+        sign = -1 if mask.bit_count() % 2 == 1 else 1
+        avail = pool - sum(zone_sizes[i] for i in range(4) if mask & (1 << i))
+        if avail >= drawn:
+            full_coverage_ways += sign * math.comb(avail, drawn)
+
+    total_balls_drawn = total * drawn
+    zones_out = [
+        {
+            **zm,
+            'balls_drawn': zone_ball_counts[idx],
+            'observed_ball_share_pct': round((zone_ball_counts[idx] / total_balls_drawn) * 100.0, 2),
+            'theoretical_ball_share_pct': round((zm['size'] / pool) * 100.0, 2),
+        }
+        for idx, zm in enumerate(zones_meta)
+    ]
+
+    min_possible_max = math.ceil(drawn / 4)
+    max_zone_concentration = [
+        {
+            'max_zone_count': k,
+            'count': max_zone_counts[k],
+            'observed_pct': round((max_zone_counts[k] / total) * 100.0, 2),
+        }
+        for k in range(min_possible_max, drawn + 1)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'full_coverage_draws': full_coverage_draws,
+        'full_coverage_share_pct': round((full_coverage_draws / total) * 100.0, 2),
+        'theoretical_full_coverage_pct': round((full_coverage_ways / total_combos) * 100.0, 2),
+        'zones': zones_out,
+        'max_zone_concentration': max_zone_concentration,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

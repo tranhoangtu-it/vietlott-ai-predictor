@@ -205,6 +205,7 @@ function initTicketBacktester() {
     const btnWideSpan = document.getElementById('btnWideSpanBacktest');
     const btnAltParity = document.getElementById('btnAlternatingParityBacktest');
     const btnZeroPrime = document.getElementById('btnZeroPrimeBacktest');
+    const btnFourZones = document.getElementById('btnFourZonesBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -626,6 +627,31 @@ function initTicketBacktester() {
             }
             const picked = sampleFrom(nonPrimes, spec.pick).sort((a, b) => a - b);
             input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnFourZones) {
+        btnFourZones.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const base = Math.floor(spec.pool / 4);
+            const rem = spec.pool % 4;
+            const picked = [];
+            let cur = 1;
+            for (let z = 0; z < 4; z++) {
+                const sz = base + (z < rem ? 1 : 0);
+                picked.push(cur + Math.floor(Math.random() * sz));
+                cur += sz;
+            }
+            const used = new Set(picked);
+            const rest = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (!used.has(n)) rest.push(n);
+            }
+            const full = [...picked, ...sampleFrom(rest, Math.max(0, spec.pick - picked.length))]
+                .slice(0, spec.pick)
+                .sort((a, b) => a - b);
+            input.value = full.join(', ');
             await runClientTicketBacktest();
         });
     }
