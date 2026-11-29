@@ -71,6 +71,7 @@ python -m unittest discover tests
 | `GET /api/high-low/<game_type>` | Low/high split distribution vs exact hypergeometric odds (`?limit=`) |
 | `GET /api/spread/<game_type>` | Draw min-to-max span stats (`mean_span`, `median_span`, `span_bands`) vs theoretical order-statistic expectation (`?limit=`) |
 | `GET /api/parity/<game_type>` | Odd/even ball distribution vs exact hypergeometric odds plus alternating-parity share (`?limit=`) |
+| `GET /api/primes/<game_type>` | Prime-number ball distribution, zero-prime & prime-heavy shares vs hypergeometric odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

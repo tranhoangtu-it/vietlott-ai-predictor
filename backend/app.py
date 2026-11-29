@@ -1837,6 +1837,79 @@ def get_parity_balance_analytics(game_type):
     })
 
 
+@app.route('/api/primes/<game_type>')
+def get_prime_balance_analytics(game_type):
+    """Return prime-number count distribution and zero/prime-heavy shares vs hypergeometric odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    primes_in_pool = [n for n in range(1, pool + 1) if _is_prime(n)]
+    prime_pool = len(primes_in_pool)
+    non_prime_pool = pool - prime_pool
+    prime_set = set(primes_in_pool)
+
+    prime_counts: Counter[int] = Counter()
+    sum_primes = 0
+    zero_prime_draws = 0
+    prime_heavy_draws = 0
+    for draw in draws:
+        prime_cnt = sum(1 for n in draw if n in prime_set)
+        prime_counts[prime_cnt] += 1
+        sum_primes += prime_cnt
+        if prime_cnt == 0:
+            zero_prime_draws += 1
+        if prime_cnt * 2 > drawn:
+            prime_heavy_draws += 1
+
+    total_combos = math.comb(pool, drawn)
+
+    def _prime_prob_pct(prime_k: int) -> float:
+        non_prime_k = drawn - prime_k
+        if prime_k > prime_pool or non_prime_k < 0 or non_prime_k > non_prime_pool:
+            return 0.0
+        return (math.comb(prime_pool, prime_k) * math.comb(non_prime_pool, non_prime_k) / total_combos) * 100.0
+
+    prime_count_distribution = [
+        {
+            'prime_count': k,
+            'non_prime_count': drawn - k,
+            'count': prime_counts[k],
+            'observed_pct': round((prime_counts[k] / total) * 100.0, 2),
+            'theoretical_pct': round(_prime_prob_pct(k), 2),
+        }
+        for k in range(drawn + 1)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'prime_pool': prime_pool,
+        'non_prime_pool': non_prime_pool,
+        'primes': primes_in_pool,
+        'limit': limit,
+        'total_draws': total,
+        'mean_prime_count': round(sum_primes / total, 2),
+        'theoretical_mean_prime': round((drawn * prime_pool) / pool, 2),
+        'zero_prime_draws': zero_prime_draws,
+        'zero_prime_share_pct': round((zero_prime_draws / total) * 100.0, 2),
+        'theoretical_zero_prime_pct': round(_prime_prob_pct(0), 2),
+        'prime_heavy_draws': prime_heavy_draws,
+        'prime_heavy_share_pct': round((prime_heavy_draws / total) * 100.0, 2),
+        'prime_count_distribution': prime_count_distribution,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

@@ -779,6 +779,45 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.status_code, 200)
                 self.assertEqual(lim.get_json()['alternating_draws'], 0)
 
+    def test_primes_endpoint_computes_exact_hypergeometric_prime_distribution(self):
+        self.assertEqual(self.client.get('/api/primes/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/primes/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/primes/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 4, 6, 8, 9, 10]},    # 0 primes
+                    {'draw_id': '002', 'numbers': [2, 3, 5, 7, 10, 12]},   # 4 primes (prime-heavy)
+                    {'draw_id': '003', 'numbers': [11, 13, 14, 15, 16, 18]},  # 2 primes
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/primes/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['prime_pool'], 14)
+                self.assertEqual(data['non_prime_pool'], 31)
+                self.assertEqual(data['primes'], [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43])
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['mean_prime_count'], 2.0)
+                self.assertEqual(data['theoretical_mean_prime'], 1.87)
+                self.assertEqual(data['zero_prime_draws'], 1)
+                self.assertEqual(data['zero_prime_share_pct'], 33.33)
+                self.assertEqual(data['theoretical_zero_prime_pct'], 9.04)
+                self.assertEqual(data['prime_heavy_draws'], 1)
+                self.assertEqual(data['prime_heavy_share_pct'], 33.33)
+                theo_sum = sum(row['theoretical_pct'] for row in data['prime_count_distribution'])
+                self.assertAlmostEqual(theo_sum, 100.0, delta=0.1)
+
+                lim = self.client.get('/api/primes/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['zero_prime_draws'], 0)
+                self.assertEqual(lim.get_json()['prime_heavy_draws'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

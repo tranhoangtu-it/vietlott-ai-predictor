@@ -204,6 +204,7 @@ function initTicketBacktester() {
     const btnHighLow = document.getElementById('btnHighLowBacktest');
     const btnWideSpan = document.getElementById('btnWideSpanBacktest');
     const btnAltParity = document.getElementById('btnAlternatingParityBacktest');
+    const btnZeroPrime = document.getElementById('btnZeroPrimeBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -603,6 +604,28 @@ function initTicketBacktester() {
                 picked.push(choice);
             }
             input.value = picked.sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnZeroPrime) {
+        btnZeroPrime.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const isPrimeNum = n => {
+                if (n < 2) return false;
+                if (n === 2 || n === 3) return true;
+                if (n % 2 === 0 || n % 3 === 0) return false;
+                for (let k = 5; k * k <= n; k += 6) {
+                    if (n % k === 0 || n % (k + 2) === 0) return false;
+                }
+                return true;
+            };
+            const nonPrimes = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (!isPrimeNum(n)) nonPrimes.push(n);
+            }
+            const picked = sampleFrom(nonPrimes, spec.pick).sort((a, b) => a - b);
+            input.value = picked.join(', ');
             await runClientTicketBacktest();
         });
     }
