@@ -194,6 +194,7 @@ function initTicketBacktester() {
     const btnHot = document.getElementById('btnHotBacktest');
     const btnOverdue = document.getElementById('btnOverdueBacktest');
     const btnBalanced = document.getElementById('btnBalancedBacktest');
+    const btnSpread = document.getElementById('btnSpreadBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -328,6 +329,21 @@ function initTicketBacktester() {
                 ...sampleFrom(highEven, targetEven - evenLowNeed),
             ].sort((a, b) => a - b);
             input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnSpread) {
+        btnSpread.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const picked = [];
+            for (let idx = 0; idx < spec.pick; idx++) {
+                const start = Math.floor((idx * spec.pool) / spec.pick) + 1;
+                const end = Math.floor(((idx + 1) * spec.pool) / spec.pick);
+                const val = start + Math.floor(Math.random() * Math.max(1, end - start + 1));
+                picked.push(val);
+            }
+            input.value = picked.sort((a, b) => a - b).join(', ');
             await runClientTicketBacktest();
         });
     }

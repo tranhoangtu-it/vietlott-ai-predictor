@@ -395,6 +395,67 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(limited.status_code, 200)
                 self.assertEqual(limited.get_json()['total_draws'], 2)
 
+    def test_history_and_export_filters_and_dict_payload(self):
+        self.assertEqual(self.client.get('/api/history/power655?date_from=bad-date').status_code, 400)
+        self.assertEqual(
+            self.client.get('/api/history/power655?date_from=2026-11-29&date_to=2026-11-01').status_code,
+            400,
+        )
+        self.assertEqual(self.client.get('/api/history/mega645?number=99').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            payload = {
+                'draws': [
+                    {'draw_id': '001', 'date': '2026-11-20', 'numbers': [1, 2, 3, 4, 5, 6]},
+                    {'draw_id': '002', 'date': '2026-11-25', 'numbers': [6, 12, 18, 24, 30, 36]},
+                    {'draw_id': '003', 'date': '2026-11-28', 'numbers': [10, 20, 25, 35, 40, 45]},
+                ]
+            }
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(payload), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                res = self.client.get('/api/history/mega645?date_from=2026-11-21&number=6')
+                self.assertEqual(res.status_code, 200)
+                hist = res.get_json()
+                self.assertEqual(hist['total'], 1)
+                self.assertEqual(hist['data'][0]['draw_id'], '002')
+
+                empty = self.client.get('/api/history/mega645?date_from=2026-12-01')
+                self.assertEqual(empty.status_code, 200)
+                self.assertEqual((empty.get_json()['total'], empty.get_json()['total_pages']), (0, 0))
+
+                csv_res = self.client.get('/api/history/mega645/export?date_from=2026-11-24&number=25')
+                self.assertEqual(csv_res.status_code, 200)
+                lines = csv_res.get_data(as_text=True).strip().splitlines()
+                self.assertEqual(len(lines), 2)
+                self.assertTrue(lines[1].startswith('003,2026-11-28,10 20 25 35 40 45'))
+
+    def test_decades_endpoint_computes_bucket_shares(self):
+        self.assertEqual(self.client.get('/api/decades/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/decades/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 5, 10, 15, 22, 41]},
+                {'draw_id': '002', 'numbers': [2, 11, 12, 31, 35, 45]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/decades/power655').status_code, 404)
+
+                res = self.client.get('/api/decades/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 2)
+                buckets = data['buckets']
+                self.assertEqual([b['range'] for b in buckets], ['1-10', '11-20', '21-30', '31-40', '41-45'])
+                self.assertEqual((buckets[0]['hits'], buckets[0]['draws_present']), (4, 2))
+                self.assertEqual(buckets[0]['hit_share_pct'], 33.33)
+                self.assertEqual(buckets[4]['expected_share_pct'], 11.11)
+
+                limited = self.client.get('/api/decades/mega645?limit=1')
+                self.assertEqual(limited.status_code, 200)
+                self.assertEqual(limited.get_json()['total_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

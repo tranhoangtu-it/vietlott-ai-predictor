@@ -129,9 +129,73 @@ def get_all_predictions():
     return jsonify({}), 404
 
 
+def _parse_iso_date_param(raw_val: str | None, param_name: str) -> tuple[str | None, tuple | None]:
+    if raw_val is None or raw_val.strip() == '':
+        return None, None
+    cleaned = raw_val.strip()
+    try:
+        datetime.strptime(cleaned, '%Y-%m-%d')
+    except ValueError:
+        return None, (jsonify({'error': f'Invalid {param_name} (expected YYYY-MM-DD)'}), 400)
+    return cleaned, None
+
+
+def _filter_history_records(game_type: str, raw_data) -> tuple[list[dict] | None, tuple | None]:
+    date_from, err_from = _parse_iso_date_param(request.args.get('date_from'), 'date_from')
+    if err_from is not None:
+        return None, err_from
+    date_to, err_to = _parse_iso_date_param(request.args.get('date_to'), 'date_to')
+    if err_to is not None:
+        return None, err_to
+    if date_from and date_to and date_from > date_to:
+        return None, (jsonify({'error': 'date_from must be <= date_to'}), 400)
+
+    target_num: int | None = None
+    raw_num = request.args.get('number')
+    if raw_num is not None and raw_num.strip() != '':
+        cfg = GAME_CONFIG.get(game_type, {})
+        max_num = int(cfg.get('max_number', 55))
+        min_num = 0 if cfg.get('digit_game') else 1
+        try:
+            target_num = int(raw_num.strip())
+        except ValueError:
+            return None, (jsonify({'error': f'Invalid number filter (expected {min_num}..{max_num})'}), 400)
+        if target_num < min_num or target_num > max_num:
+            return None, (jsonify({'error': f'number filter out of range ({min_num}..{max_num})'}), 400)
+
+    records = raw_data.get('draws', []) if isinstance(raw_data, dict) else (raw_data or [])
+    if not records:
+        return None, (jsonify({'error': 'No data available'}), 404)
+
+    filtered: list[dict] = []
+    for draw in reversed(records):
+        if not isinstance(draw, dict):
+            continue
+        draw_date = str(draw.get('date') or '')[:10]
+        if date_from and (not draw_date or draw_date < date_from):
+            continue
+        if date_to and (not draw_date or draw_date > date_to):
+            continue
+        if target_num is not None:
+            nums = draw.get('numbers') or []
+            matched_num = False
+            for item in nums:
+                try:
+                    if int(item) == target_num:
+                        matched_num = True
+                        break
+                except (TypeError, ValueError):
+                    continue
+            if not matched_num:
+                continue
+        filtered.append(draw)
+
+    return filtered, None
+
+
 @app.route('/api/history/<game_type>')
 def get_history(game_type):
-    """Get historical draw data"""
+    """Get historical draw data with optional date_from, date_to, and number filters."""
     if err := _validate_game_type(game_type):
         return err
     try:
@@ -140,22 +204,21 @@ def get_history(game_type):
     except ValueError:
         return jsonify({'error': 'Invalid pagination parameters'}), 400
 
-    data = load_data(f'{game_type}.json')
-    if data:
-        # Reverse to show newest first
-        data_reversed = list(reversed(data))
-        start = (page - 1) * per_page
-        end = start + per_page
+    draws, err_resp = _filter_history_records(game_type, load_data(f'{game_type}.json'))
+    if err_resp is not None:
+        return err_resp
 
-        return jsonify({
-            'data': data_reversed[start:end],
-            'total': len(data),
-            'page': page,
-            'per_page': per_page,
-            'total_pages': (len(data) + per_page - 1) // per_page
-        })
-
-    return jsonify({'error': 'No data available'}), 404
+    assert draws is not None
+    start = (page - 1) * per_page
+    end = start + per_page
+    total = len(draws)
+    return jsonify({
+        'data': draws[start:end],
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'total_pages': (total + per_page - 1) // per_page if total else 0,
+    })
 
 
 def _parse_limit_param(raw_limit: str | None, *, maximum: int = 5000) -> tuple[int | None, tuple | None]:
@@ -180,11 +243,11 @@ def export_history_csv(game_type):
     if err_resp is not None:
         return err_resp
 
-    data = load_data(f'{game_type}.json')
-    if not data:
-        return jsonify({'error': 'No data available'}), 404
+    draws, filter_err = _filter_history_records(game_type, load_data(f'{game_type}.json'))
+    if filter_err is not None:
+        return filter_err
 
-    draws = list(reversed(data))
+    assert draws is not None
     if limit is not None:
         draws = draws[:limit]
 
@@ -1021,6 +1084,58 @@ def get_distribution(game_type):
             'count': consec_count,
             'pct': round(consec_count * 100.0 / total, 2),
         },
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/decades/<game_type>')
+def get_decades(game_type):
+    """Return hit counts and share percentages grouped by 10-number decade buckets."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    total_balls = total * drawn
+    buckets = []
+    for start in range(1, pool + 1, 10):
+        end = min(start + 9, pool)
+        hits = sum(sum(1 for n in d if start <= n <= end) for d in draws)
+        draws_present = sum(1 for d in draws if any(start <= n <= end for n in d))
+        buckets.append({
+            'range': f'{start}-{end}',
+            'start': start,
+            'end': end,
+            'hits': hits,
+            'draws_present': draws_present,
+            'hit_share_pct': round(hits * 100.0 / total_balls, 2),
+            'expected_share_pct': round((end - start + 1) * 100.0 / pool, 2),
+        })
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'buckets': buckets,
         'generated_at': datetime.now().isoformat(),
     })
 
