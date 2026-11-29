@@ -936,6 +936,95 @@ def get_streaks(game_type):
     })
 
 
+def _sorted_quantile(sorted_vals: list[int | float], q: float) -> float:
+    if len(sorted_vals) == 1:
+        return round(float(sorted_vals[0]), 2)
+    pos = (len(sorted_vals) - 1) * q
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    frac = pos - lo
+    return round(float(sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * frac), 2)
+
+
+@app.route('/api/distribution/<game_type>')
+def get_distribution(game_type):
+    """Return structural sum, spread, odd/even, low/high, and consecutive-pair statistics."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    mid = pool // 2
+    sums = sorted(sum(d) for d in draws)
+    spreads = [d[-1] - d[0] for d in draws]
+    odd_counts = Counter(sum(1 for n in d if n % 2 == 1) for d in draws)
+    low_counts = Counter(sum(1 for n in d if n <= mid) for d in draws)
+    consec_count = sum(1 for d in draws if any(b - a == 1 for a, b in zip(d, d[1:])))
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total,
+        'sum_stats': {
+            'min': sums[0],
+            'max': sums[-1],
+            'mean': round(statistics.fmean(sums), 2),
+            'median': round(float(statistics.median(sums)), 2),
+            'stdev': round(statistics.pstdev(sums), 2),
+            'q25': _sorted_quantile(sums, 0.25),
+            'q75': _sorted_quantile(sums, 0.75),
+            'expected_mean': round(drawn * (pool + 1) / 2, 2),
+        },
+        'spread_stats': {
+            'min': min(spreads),
+            'max': max(spreads),
+            'mean': round(statistics.fmean(spreads), 2),
+        },
+        'odd_even_distribution': [
+            {
+                'odd': k,
+                'even': drawn - k,
+                'count': odd_counts[k],
+                'pct': round(odd_counts[k] * 100.0 / total, 2),
+            }
+            for k in range(drawn + 1)
+        ],
+        'low_high_distribution': [
+            {
+                'low': k,
+                'high': drawn - k,
+                'count': low_counts[k],
+                'pct': round(low_counts[k] * 100.0 / total, 2),
+            }
+            for k in range(drawn + 1)
+        ],
+        'consecutive_draws': {
+            'count': consec_count,
+            'pct': round(consec_count * 100.0 / total, 2),
+        },
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

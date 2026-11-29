@@ -193,6 +193,7 @@ function initTicketBacktester() {
     const btnRand = document.getElementById('btnRandomBacktest');
     const btnHot = document.getElementById('btnHotBacktest');
     const btnOverdue = document.getElementById('btnOverdueBacktest');
+    const btnBalanced = document.getElementById('btnBalancedBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -293,6 +294,41 @@ function initTicketBacktester() {
                 input.value = picked.join(', ');
                 await runClientTicketBacktest();
             }
+        });
+    }
+
+    if (btnBalanced) {
+        const sampleFrom = (poolArr, need) => {
+            const copy = [...poolArr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy.slice(0, need);
+        };
+        btnBalanced.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const mid = Math.floor(spec.pool / 2);
+            const targetOdd = Math.floor(spec.pick / 2);
+            const targetEven = Math.ceil(spec.pick / 2);
+            const lowOdd = [];
+            const highOdd = [];
+            const lowEven = [];
+            const highEven = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (n % 2 === 1) (n <= mid ? lowOdd : highOdd).push(n);
+                else (n <= mid ? lowEven : highEven).push(n);
+            }
+            const oddLowNeed = Math.floor(targetOdd / 2);
+            const evenLowNeed = Math.ceil(targetEven / 2);
+            const picked = [
+                ...sampleFrom(lowOdd, oddLowNeed),
+                ...sampleFrom(highOdd, targetOdd - oddLowNeed),
+                ...sampleFrom(lowEven, evenLowNeed),
+                ...sampleFrom(highEven, targetEven - evenLowNeed),
+            ].sort((a, b) => a - b);
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
         });
     }
 

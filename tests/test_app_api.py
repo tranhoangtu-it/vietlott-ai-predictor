@@ -360,6 +360,41 @@ class AppApiTests(unittest.TestCase):
                 self.assertIsNotNone(data['consecutive_repeats'])
                 self.assertEqual(data['consecutive_repeats']['mean_matches'], 0.6667)
 
+    def test_distribution_endpoint_computes_sum_parity_and_spread(self):
+        self.assertEqual(self.client.get('/api/distribution/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/distribution/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/distribution/mega645?limit=abc').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 10, 20, 30, 40]},
+                {'draw_id': '002', 'numbers': [3, 5, 11, 25, 35, 45]},
+                {'draw_id': '003', 'numbers': [2, 4, 24, 26, 42, 44]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/distribution/power655').status_code, 404)
+
+                res = self.client.get('/api/distribution/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['sum_stats']['min'], 103)
+                self.assertEqual(data['sum_stats']['max'], 142)
+                self.assertEqual(data['sum_stats']['median'], 124.0)
+                self.assertEqual(data['sum_stats']['expected_mean'], 138.0)
+                self.assertEqual(data['spread_stats']['min'], 39)
+                self.assertEqual(data['spread_stats']['max'], 42)
+                self.assertEqual(data['consecutive_draws']['count'], 1)
+                odd_map = {row['odd']: row['count'] for row in data['odd_even_distribution']}
+                self.assertEqual((odd_map[0], odd_map[1], odd_map[6]), (1, 1, 1))
+                low_map = {row['low']: row['count'] for row in data['low_high_distribution']}
+                self.assertEqual((low_map[2], low_map[3], low_map[4]), (1, 1, 1))
+
+                limited = self.client.get('/api/distribution/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                self.assertEqual(limited.get_json()['total_draws'], 2)
+
 
 if __name__ == '__main__':
     unittest.main()
