@@ -743,6 +743,42 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.status_code, 200)
                 self.assertEqual(lim.get_json()['min_span'], 40)
 
+    def test_parity_endpoint_computes_hypergeometric_odd_even_and_alternating_stats(self):
+        self.assertEqual(self.client.get('/api/parity/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/parity/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/parity/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},      # 3 odd (balanced), alternating=True
+                    {'draw_id': '002', 'numbers': [1, 3, 5, 7, 9, 11]},     # 6 odd (not balanced), alternating=False
+                    {'draw_id': '003', 'numbers': [2, 4, 6, 7, 9, 11]},     # 3 odd (balanced), alternating=False
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/parity/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['odd_pool'], 23)
+                self.assertEqual(data['even_pool'], 22)
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['mean_odd_count'], 4.0)
+                self.assertEqual(data['theoretical_mean_odd'], 3.07)
+                self.assertEqual(data['balanced_parity_draws'], 2)
+                self.assertEqual(data['balanced_parity_share_pct'], 66.67)
+                self.assertEqual(data['alternating_draws'], 1)
+                self.assertEqual(data['alternating_share_pct'], 33.33)
+                theo_sum = sum(row['theoretical_pct'] for row in data['odd_count_distribution'])
+                self.assertAlmostEqual(theo_sum, 100.0, delta=0.1)
+
+                lim = self.client.get('/api/parity/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['alternating_draws'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

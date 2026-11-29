@@ -1769,6 +1769,74 @@ def get_range_spread_analytics(game_type):
     })
 
 
+@app.route('/api/parity/<game_type>')
+def get_parity_balance_analytics(game_type):
+    """Return odd/even count distribution and alternating-parity frequency vs hypergeometric odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    odd_pool = (pool + 1) // 2
+    even_pool = pool // 2
+    balanced_targets = {drawn // 2} if drawn % 2 == 0 else {drawn // 2, drawn // 2 + 1}
+
+    odd_counts: Counter[int] = Counter()
+    sum_odd = 0
+    balanced_draws = 0
+    alternating_draws = 0
+    for draw in draws:
+        odd_cnt = sum(1 for n in draw if n % 2 == 1)
+        odd_counts[odd_cnt] += 1
+        sum_odd += odd_cnt
+        if odd_cnt in balanced_targets:
+            balanced_draws += 1
+        if len(draw) >= 2 and all((draw[i] % 2) != (draw[i + 1] % 2) for i in range(len(draw) - 1)):
+            alternating_draws += 1
+
+    total_combos = math.comb(pool, drawn)
+
+    def _odd_prob_pct(odd_k: int) -> float:
+        return (math.comb(odd_pool, odd_k) * math.comb(even_pool, drawn - odd_k) / total_combos) * 100.0
+
+    odd_count_distribution = [
+        {
+            'odd_count': k,
+            'even_count': drawn - k,
+            'count': odd_counts[k],
+            'observed_pct': round((odd_counts[k] / total) * 100.0, 2),
+            'theoretical_pct': round(_odd_prob_pct(k), 2),
+        }
+        for k in range(drawn + 1)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'odd_pool': odd_pool,
+        'even_pool': even_pool,
+        'limit': limit,
+        'total_draws': total,
+        'mean_odd_count': round(sum_odd / total, 2),
+        'theoretical_mean_odd': round((drawn * odd_pool) / pool, 2),
+        'balanced_parity_draws': balanced_draws,
+        'balanced_parity_share_pct': round((balanced_draws / total) * 100.0, 2),
+        'theoretical_balanced_pct': round(sum(_odd_prob_pct(k) for k in balanced_targets), 2),
+        'alternating_draws': alternating_draws,
+        'alternating_share_pct': round((alternating_draws / total) * 100.0, 2),
+        'odd_count_distribution': odd_count_distribution,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

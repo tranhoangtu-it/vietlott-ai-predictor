@@ -203,6 +203,7 @@ function initTicketBacktester() {
     const btnDistinctEndings = document.getElementById('btnDistinctEndingsBacktest');
     const btnHighLow = document.getElementById('btnHighLowBacktest');
     const btnWideSpan = document.getElementById('btnWideSpanBacktest');
+    const btnAltParity = document.getElementById('btnAlternatingParityBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -579,6 +580,29 @@ function initTicketBacktester() {
             }
             const picked = [first, ...sampleFrom(interior, spec.pick - 2), last].sort((a, b) => a - b);
             input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnAltParity) {
+        btnAltParity.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const binSize = spec.pool / spec.pick;
+            const picked = [];
+            for (let i = 0; i < spec.pick; i++) {
+                const lo = Math.floor(i * binSize) + 1;
+                const hi = i === spec.pick - 1 ? spec.pool : Math.floor((i + 1) * binSize);
+                const wantOdd = i % 2 === 0 ? 1 : 0;
+                const cands = [];
+                for (let n = lo; n <= hi; n++) {
+                    if (n % 2 === wantOdd) cands.push(n);
+                }
+                const choice = cands.length
+                    ? cands[Math.floor(Math.random() * cands.length)]
+                    : Math.min(spec.pool, lo);
+                picked.push(choice);
+            }
+            input.value = picked.sort((a, b) => a - b).join(', ');
             await runClientTicketBacktest();
         });
     }
