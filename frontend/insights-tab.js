@@ -191,6 +191,7 @@ function erfcApprox(x) {
 function initTicketBacktester() {
     const btnRun = document.getElementById('btnRunBacktest');
     const btnRand = document.getElementById('btnRandomBacktest');
+    const btnOverdue = document.getElementById('btnOverdueBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -209,6 +210,48 @@ function initTicketBacktester() {
         }
         input.value = [...picked].sort((a, b) => a - b).join(', ');
     });
+
+    if (btnOverdue) {
+        btnOverdue.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+            const draws = (Array.isArray(history) ? history : history?.draws || [])
+                .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                .filter(d => d.length >= spec.drawn);
+
+            let picked = [];
+            if (draws.length > 0) {
+                const lastSeen = new Map();
+                for (let idx = draws.length - 1, gap = 0; idx >= 0; idx--, gap++) {
+                    for (const num of draws[idx]) {
+                        if (num >= 1 && num <= spec.pool && !lastSeen.has(num)) {
+                            lastSeen.set(num, gap);
+                        }
+                    }
+                }
+                const ranked = Array.from({ length: spec.pool }, (_, i) => {
+                    const num = i + 1;
+                    return { num, gap: lastSeen.has(num) ? lastSeen.get(num) : draws.length };
+                }).sort((a, b) => (b.gap - a.gap) || (a.num - b.num));
+                picked = ranked.slice(0, spec.pick).map(r => r.num).sort((a, b) => a - b);
+            } else {
+                const gaps = await fetchJSON(`/api/gaps/${encodeURIComponent(game)}`);
+                if (Array.isArray(gaps?.numbers) && gaps.numbers.length >= spec.pick) {
+                    picked = [...gaps.numbers]
+                        .sort((a, b) => (b.gap_draws - a.gap_draws) || (a.number - b.number))
+                        .slice(0, spec.pick)
+                        .map(r => r.number)
+                        .sort((a, b) => a - b);
+                }
+            }
+
+            if (picked.length === spec.pick) {
+                input.value = picked.join(', ');
+                await runClientTicketBacktest();
+            }
+        });
+    }
 
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }

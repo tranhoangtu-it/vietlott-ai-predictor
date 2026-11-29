@@ -205,6 +205,46 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(payload['most_frequent'][0]['number'], 2)
                 self.assertEqual(payload['most_frequent'][0]['count'], 2)
 
+    def test_pairs_endpoint_computes_cooccurrence_and_keno_fast_path(self):
+        self.assertEqual(self.client.get('/api/pairs/max3d').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mega_draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                {'draw_id': '002', 'numbers': [1, 2, 3, 10, 11, 12]},
+                {'draw_id': '003', 'numbers': [1, 2, 20, 21, 22, 23]},
+            ]
+            keno_draws = [
+                {'draw_id': 'k001', 'numbers': list(range(1, 21))},
+                {'draw_id': 'k002', 'numbers': [1, 2, 3, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(mega_draws), encoding='utf-8')
+            Path(tmpdir, 'keno.json').write_text(json.dumps(keno_draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/pairs/mega645?top=0').status_code, 400)
+                self.assertEqual(self.client.get('/api/pairs/mega645?top=abc').status_code, 400)
+
+                resp = self.client.get('/api/pairs/mega645?top=2')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['total_draws'], 3)
+                self.assertGreater(payload['expected_pair_pct'], 0)
+                self.assertEqual(payload['top_pairs'][0]['pair'], [1, 2])
+                self.assertEqual(payload['top_pairs'][0]['count'], 3)
+                self.assertGreater(payload['top_pairs'][0]['lift_ratio'], 1.0)
+                self.assertEqual(len(payload['top_triplets']), 2)
+                self.assertEqual(payload['top_triplets'][0]['triplet'], [1, 2, 3])
+                self.assertEqual(payload['top_triplets'][0]['count'], 2)
+
+                keno_resp = self.client.get('/api/pairs/keno?top=3')
+                self.assertEqual(keno_resp.status_code, 200)
+                keno_payload = keno_resp.get_json()
+                self.assertEqual(keno_payload['drawn'], 20)
+                self.assertEqual(len(keno_payload['top_pairs']), 3)
+                self.assertEqual(keno_payload['top_pairs'][0]['pair'], [1, 2])
+                self.assertEqual(keno_payload['top_pairs'][0]['count'], 2)
+                self.assertEqual(keno_payload['top_triplets'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

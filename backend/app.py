@@ -8,7 +8,9 @@ import io
 import json
 import os
 import sys
+from collections import Counter
 from datetime import datetime
+from itertools import combinations
 
 # Add parent to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -515,6 +517,73 @@ def get_number_gaps(game_type):
         'most_frequent': sorted(stats, key=lambda r: (-r['count'], r['number']))[:10],
         'least_frequent': sorted(stats, key=lambda r: (r['count'], r['number']))[:10],
         'numbers': stats,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/pairs/<game_type>')
+def get_pairs(game_type):
+    """Return top co-occurring number pairs and triplets for a lottery game."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    top_raw = request.args.get('top', '15')
+    try:
+        top = int(top_raw)
+    except ValueError:
+        return jsonify({'error': f'Invalid top parameter: {top_raw}'}), 400
+    if top < 1:
+        return jsonify({'error': 'top must be at least 1'}), 400
+    top = min(50, top)
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total_draws = len(draws)
+    pair_counts: Counter[tuple[int, int]] = Counter()
+    triplet_counts: Counter[tuple[int, int, int]] = Counter()
+    for draw in draws:
+        pair_counts.update(combinations(draw, 2))
+        if drawn <= 10:
+            triplet_counts.update(combinations(draw, 3))
+
+    expected_pair_pct = round((drawn / pool) * ((drawn - 1) / (pool - 1)) * 100.0, 4)
+    top_pairs = []
+    for pair, cnt in sorted(pair_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]:
+        freq_pct = round((cnt / total_draws) * 100.0, 2)
+        top_pairs.append({
+            'pair': [pair[0], pair[1]],
+            'count': cnt,
+            'frequency_pct': freq_pct,
+            'lift_ratio': round(freq_pct / expected_pair_pct, 3) if expected_pair_pct > 0 else 0.0,
+        })
+
+    top_triplets = []
+    if drawn <= 10:
+        for trip, cnt in sorted(triplet_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]:
+            top_triplets.append({
+                'triplet': [trip[0], trip[1], trip[2]],
+                'count': cnt,
+                'frequency_pct': round((cnt / total_draws) * 100.0, 2),
+            })
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': total_draws,
+        'expected_pair_pct': expected_pair_pct,
+        'top_pairs': top_pairs,
+        'top_triplets': top_triplets,
         'generated_at': datetime.now().isoformat(),
     })
 
