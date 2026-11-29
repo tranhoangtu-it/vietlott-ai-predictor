@@ -1309,6 +1309,83 @@ def get_deltas(game_type):
     })
 
 
+@app.route('/api/modulo/<game_type>')
+def get_modulo(game_type):
+    """Return modulo residue counts and chi-square goodness-of-fit against pool uniformity."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    raw_div = request.args.get('divisor')
+    if raw_div is None or raw_div.strip() == '':
+        divisor = 7
+    else:
+        try:
+            divisor = int(raw_div.strip())
+        except ValueError:
+            return jsonify({'error': 'divisor must be an integer between 2 and 20'}), 400
+        if divisor < 2 or divisor > 20:
+            return jsonify({'error': 'divisor must be an integer between 2 and 20'}), 400
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if limit is not None:
+        draws = draws[-limit:]
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    total_numbers = total * drawn
+    obs_counts: Counter[int] = Counter()
+    for d in draws:
+        for n in d:
+            obs_counts[n % divisor] += 1
+
+    pool_counts = Counter(n % divisor for n in range(1, pool + 1))
+    chi_square = 0.0
+    residues = []
+    for r in range(divisor):
+        obs = obs_counts.get(r, 0)
+        p_cnt = pool_counts.get(r, 0)
+        expected_share = p_cnt / pool if pool else 0.0
+        expected_cnt = total_numbers * expected_share
+        obs_share = (obs / total_numbers) if total_numbers else 0.0
+        if expected_cnt > 0:
+            chi_square += ((obs - expected_cnt) ** 2) / expected_cnt
+        residues.append({
+            'residue': r,
+            'count': obs,
+            'expected_count': round(expected_cnt, 2),
+            'share_pct': round(obs_share * 100.0, 2),
+            'expected_share_pct': round(expected_share * 100.0, 2),
+            'delta_pct': round((obs_share - expected_share) * 100.0, 2),
+            'pool_numbers': p_cnt,
+        })
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'divisor': divisor,
+        'limit': limit,
+        'total_draws': total,
+        'total_numbers': total_numbers,
+        'chi_square': round(chi_square, 4),
+        'residues': residues,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

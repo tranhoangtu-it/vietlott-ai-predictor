@@ -531,6 +531,38 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_deltas.get_json()['delta_stats']['max'], 10)
                 self.assertEqual(lim_deltas.get_json()['total_draws'], 1)
 
+    def test_modulo_endpoint_computes_residue_distribution(self):
+        self.assertEqual(self.client.get('/api/modulo/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/modulo/mega645?divisor=1').status_code, 400)
+        self.assertEqual(self.client.get('/api/modulo/mega645?divisor=abc').status_code, 400)
+        self.assertEqual(self.client.get('/api/modulo/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 5, 10, 15, 20, 25]},
+                {'draw_id': '002', 'numbers': [2, 6, 12, 18, 24, 30]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/modulo/power655').status_code, 404)
+
+                res7 = self.client.get('/api/modulo/mega645')
+                self.assertEqual(res7.status_code, 200)
+                d7 = res7.get_json()
+                self.assertEqual((d7['divisor'], d7['total_draws'], d7['total_numbers']), (7, 2, 12))
+                self.assertEqual(len(d7['residues']), 7)
+                self.assertEqual(sum(r['count'] for r in d7['residues']), 12)
+                self.assertEqual(sum(r['pool_numbers'] for r in d7['residues']), 45)
+                self.assertGreaterEqual(d7['chi_square'], 0.0)
+
+                res5 = self.client.get('/api/modulo/mega645?divisor=5&limit=1')
+                self.assertEqual(res5.status_code, 200)
+                d5 = res5.get_json()
+                self.assertEqual((d5['divisor'], d5['total_draws'], d5['total_numbers']), (5, 1, 6))
+                r0 = d5['residues'][0]
+                self.assertEqual((r0['residue'], r0['count'], r0['pool_numbers']), (0, 1, 9))
+                self.assertEqual(r0['expected_share_pct'], 20.0)
+
 
 if __name__ == '__main__':
     unittest.main()

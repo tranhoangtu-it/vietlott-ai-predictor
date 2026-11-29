@@ -197,6 +197,7 @@ function initTicketBacktester() {
     const btnBalanced = document.getElementById('btnBalancedBacktest');
     const btnSpread = document.getElementById('btnSpreadBacktest');
     const btnHotPair = document.getElementById('btnHotPairBacktest');
+    const btnPrimeMix = document.getElementById('btnPrimeMixBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -348,15 +349,16 @@ function initTicketBacktester() {
         });
     }
 
+    const sampleFrom = (poolArr, need) => {
+        const copy = [...poolArr];
+        for (let i = copy.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy.slice(0, Math.min(need, copy.length));
+    };
+
     if (btnBalanced) {
-        const sampleFrom = (poolArr, need) => {
-            const copy = [...poolArr];
-            for (let i = copy.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [copy[i], copy[j]] = [copy[j], copy[i]];
-            }
-            return copy.slice(0, need);
-        };
         btnBalanced.addEventListener('click', async () => {
             const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
             const mid = Math.floor(spec.pool / 2);
@@ -451,6 +453,27 @@ function initTicketBacktester() {
                 input.value = [...selected].sort((a, b) => a - b).join(', ');
                 await runClientTicketBacktest();
             }
+        });
+    }
+
+    if (btnPrimeMix) {
+        const primeSet = new Set([
+            2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79,
+        ]);
+        btnPrimeMix.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const primes = [];
+            const composites = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                (primeSet.has(n) ? primes : composites).push(n);
+            }
+            const primeNeed = Math.min(Math.max(2, Math.floor(spec.pick / 3)), primes.length);
+            const picked = [
+                ...sampleFrom(primes, primeNeed),
+                ...sampleFrom(composites, spec.pick - primeNeed),
+            ].sort((a, b) => a - b);
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
         });
     }
 
