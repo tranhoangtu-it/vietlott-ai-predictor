@@ -245,6 +245,53 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(keno_payload['top_pairs'][0]['count'], 2)
                 self.assertEqual(keno_payload['top_triplets'], [])
 
+    def test_analysis_and_quick_predict_fallback_without_torch(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mega_draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                {'draw_id': '002', 'numbers': [1, 2, 7, 8, 9, 10]},
+                {'draw_id': '003', 'numbers': [2, 11, 12, 13, 14, 15]},
+            ]
+            max3d_draws = [
+                {'draw_id': 'm01', 'numbers': ['123', '456', '789']},
+                {'draw_id': 'm02', 'numbers': ['123', '007', '999']},
+            ]
+            Path(tmpdir, 'power655.json').write_text(json.dumps(mega_draws), encoding='utf-8')
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(mega_draws), encoding='utf-8')
+            Path(tmpdir, 'max3d.json').write_text(json.dumps(max3d_draws), encoding='utf-8')
+
+            with (
+                patch('backend.app.DATA_DIR', tmpdir),
+                patch('scraper.DATA_DIR', tmpdir),
+                patch.dict(sys.modules, {'ai_engine': None, 'torch': None}),
+            ):
+                p655 = self.client.get('/api/analysis/power655')
+                self.assertEqual(p655.status_code, 200)
+                a655 = p655.get_json()
+                self.assertEqual(a655['total_draws'], 3)
+                self.assertIn('hot_numbers', a655)
+                self.assertIn('pairs', a655)
+                self.assertIn('sum_range', a655)
+                self.assertIn('decade_distribution', a655)
+
+                m3d = self.client.get('/api/analysis/max3d')
+                self.assertEqual(m3d.status_code, 200)
+                am3d = m3d.get_json()
+                self.assertEqual(am3d['total_draws'], 2)
+                self.assertEqual(am3d['top_numbers'][0]['number'], '123')
+                self.assertEqual(am3d['top_numbers'][0]['count'], 2)
+                self.assertIn('digit_frequency', am3d)
+
+                qp = self.client.post('/api/quick-predict/mega645')
+                self.assertEqual(qp.status_code, 200)
+                qp_payload = qp.get_json()
+                self.assertEqual(qp_payload['game_type'], 'mega645')
+                self.assertEqual(len(qp_payload['predictions']), 5)
+                for item in qp_payload['predictions']:
+                    self.assertEqual(len(item['numbers']), 6)
+                    self.assertEqual(len(set(item['numbers'])), 6)
+                    self.assertEqual(item['method'], 'Statistical Analysis')
+
 
 if __name__ == '__main__':
     unittest.main()

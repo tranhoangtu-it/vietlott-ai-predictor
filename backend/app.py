@@ -7,6 +7,8 @@ import csv
 import io
 import json
 import os
+import random
+import statistics
 import sys
 from collections import Counter
 from datetime import datetime
@@ -208,6 +210,177 @@ def export_history_csv(game_type):
     )
 
 
+def _compute_stdlib_analysis(game_type: str, raw_records) -> dict:
+    """Compute statistical draw analysis using stdlib only (no numpy/torch)."""
+    cfg = GAME_CONFIG.get(game_type, {})
+    max_num = int(cfg.get('max_number', 55))
+    is_digit = bool(cfg.get('digit_game', False))
+    draws = [d for d in _extract_draw_numbers(raw_records) if d]
+
+    if is_digit:
+        digits = max(1, len(str(max_num)))
+        all_nums = [n for d in draws for n in d]
+        if not all_nums:
+            return {
+                'digit_frequency': {},
+                'top_numbers': [],
+                'last_digit_freq': {},
+                'digit_sum': {'mean': 0.0, 'std': 0.0},
+                'total_draws': 0,
+            }
+        digit_freq = {str(pos): Counter() for pos in range(digits)}
+        for num in all_nums:
+            s = str(num).zfill(digits)[-digits:]
+            for pos, ch in enumerate(s):
+                digit_freq[str(pos)][ch] += 1
+        full_freq = Counter(all_nums)
+        last_digits = Counter(str(n)[-1] for n in all_nums)
+        digit_sums = [
+            sum(int(c) for c in str(n).zfill(digits)[-digits:] if c.isdigit())
+            for n in all_nums
+        ]
+        return {
+            'digit_frequency': {k: dict(v.most_common()) for k, v in digit_freq.items()},
+            'top_numbers': [{'number': n, 'count': c} for n, c in full_freq.most_common(20)],
+            'last_digit_freq': dict(last_digits.most_common()),
+            'digit_sum': {
+                'mean': round(float(statistics.fmean(digit_sums)), 1) if digit_sums else 0.0,
+                'std': round(float(statistics.pstdev(digit_sums)), 1) if len(digit_sums) > 1 else 0.0,
+            },
+            'total_draws': len(draws),
+        }
+
+    total = len(draws)
+    if total == 0:
+        return {
+            'total_draws': 0,
+            'frequency': {},
+            'hot_numbers': [],
+            'cold_numbers': [],
+            'overdue_numbers': [],
+            'pairs': [],
+            'sum_range': {},
+            'odd_even': {},
+            'decade_distribution': {},
+        }
+
+    freq = Counter(n for d in draws for n in d if isinstance(n, int) and 1 <= n <= max_num)
+    frequency = {
+        n: {
+            'count': freq.get(n, 0),
+            'percentage': round(freq.get(n, 0) / total * 100.0, 2),
+        }
+        for n in range(1, max_num + 1)
+    }
+    sorted_by_freq = sorted(range(1, max_num + 1), key=lambda n: (-freq.get(n, 0), n))
+    top_n = max(int(max_num * 0.2), 6)
+    recent_set = {n for d in draws[-20:] for n in d}
+    overdue = [n for n in range(1, max_num + 1) if n not in recent_set]
+
+    pair_c: Counter[tuple[int, int]] = Counter()
+    for d in draws:
+        valid = sorted({n for n in d if isinstance(n, int) and 1 <= n <= max_num})
+        pair_c.update(combinations(valid, 2))
+
+    sums = [sum(n for n in d if isinstance(n, int)) for d in draws]
+    odd_c = Counter(sum(1 for n in d if isinstance(n, int) and n % 2 == 1) for d in draws)
+    decades: dict[str, int] = {}
+    for n in range(1, max_num + 1):
+        dec = f"{((n - 1) // 10) * 10 + 1}-{min(((n - 1) // 10) * 10 + 10, max_num)}"
+        decades[dec] = decades.get(dec, 0) + freq.get(n, 0)
+
+    return {
+        'total_draws': total,
+        'frequency': frequency,
+        'hot_numbers': sorted_by_freq[:top_n],
+        'cold_numbers': sorted_by_freq[-top_n:],
+        'overdue_numbers': overdue,
+        'pairs': [{'pair': [a, b], 'count': c} for (a, b), c in pair_c.most_common(20)],
+        'sum_range': {
+            'mean': round(float(statistics.fmean(sums)), 1),
+            'std': round(float(statistics.pstdev(sums)), 1) if len(sums) > 1 else 0.0,
+            'min': int(min(sums)),
+            'max': int(max(sums)),
+            'median': round(float(statistics.median(sums)), 1),
+        },
+        'odd_even': {str(k): round(v / total * 100.0, 1) for k, v in sorted(odd_c.items())},
+        'decade_distribution': decades,
+    }
+
+
+def _stdlib_quick_predict(game_type: str, raw_records, n_predictions: int = 5) -> list[dict]:
+    """Generate statistical quick predictions without importing numpy or torch."""
+    cfg = GAME_CONFIG.get(game_type, {})
+    max_num = int(cfg.get('max_number', 55))
+    pick_count = int(cfg.get('pick_count', 6))
+    is_digit = bool(cfg.get('digit_game', False))
+    analysis = _compute_stdlib_analysis(game_type, raw_records)
+    rng = random.SystemRandom()
+
+    if is_digit:
+        digits = max(1, len(str(max_num)))
+        digit_freq = analysis.get('digit_frequency', {})
+        predictions = []
+        for i in range(n_predictions):
+            nums = []
+            for _ in range(pick_count):
+                chars = []
+                for pos in range(digits):
+                    bucket = digit_freq.get(str(pos), {})
+                    if bucket:
+                        vals = list(bucket.keys())
+                        weights = [bucket[v] + 0.5 * (i + 1) for v in vals]
+                        chars.append(rng.choices(vals, weights=weights, k=1)[0])
+                    else:
+                        chars.append(str(rng.randrange(0, 10)))
+                nums.append(''.join(chars))
+            predictions.append({
+                'numbers': nums,
+                'confidence': round(rng.uniform(12.0, 35.0), 1),
+                'method': 'Statistical Analysis',
+            })
+        return predictions
+
+    pool = list(range(1, max_num + 1))
+    hot = analysis.get('hot_numbers') or pool
+    overdue = analysis.get('overdue_numbers') or pool
+    pairs = analysis.get('pairs') or []
+    odds = [n for n in pool if n % 2 == 1]
+    evens = [n for n in pool if n % 2 == 0]
+
+    def fill_ticket(seed_nums: list[int]) -> list[int]:
+        chosen = {n for n in seed_nums if 1 <= n <= max_num}
+        while len(chosen) > pick_count:
+            chosen.pop()
+        if len(chosen) < pick_count:
+            remaining = [n for n in pool if n not in chosen]
+            chosen.update(rng.sample(remaining, pick_count - len(chosen)))
+        return sorted(chosen)
+
+    predictions = []
+    for i in range(n_predictions):
+        mode = i % 5
+        if mode == 0:
+            seeds = rng.sample(hot[: max(pick_count * 2, len(hot))], min(pick_count, len(hot)))
+        elif mode == 1:
+            h_part = rng.sample(hot[:15], min(pick_count // 2 + 1, len(hot[:15])))
+            o_part = rng.sample(overdue[:15], min(pick_count - len(h_part), len(overdue[:15])))
+            seeds = h_part + o_part
+        elif mode == 2:
+            half = pick_count // 2
+            seeds = rng.sample(odds, min(half, len(odds))) + rng.sample(evens, min(pick_count - half, len(evens)))
+        elif mode == 3 and pairs:
+            seeds = list(rng.choice(pairs[: min(5, len(pairs))])['pair'])
+        else:
+            seeds = rng.sample(pool, min(pick_count, len(pool)))
+        predictions.append({
+            'numbers': fill_ticket(seeds),
+            'confidence': round(rng.uniform(15.0, 45.0), 1),
+            'method': 'Statistical Analysis',
+        })
+    return predictions
+
+
 @app.route('/api/analysis/<game_type>')
 def get_analysis(game_type):
     """Get statistical analysis for a game type"""
@@ -221,14 +394,19 @@ def get_analysis(game_type):
     # Generate analysis on-the-fly
     data = load_data(f'{game_type}.json')
     if data:
-        from ai_engine import StatisticalPredictor
-        from scraper import GAME_CONFIG
-        cfg = GAME_CONFIG.get(game_type, {})
-        max_num = cfg.get('max_number', 55)
-        predictor = StatisticalPredictor(max_num)
-        draws = [item['numbers'] for item in data if isinstance(item.get('numbers'), list)]
-        analysis = predictor.analyze(draws)
-        return jsonify(analysis)
+        try:
+            from ai_engine import DigitPredictor, StatisticalPredictor
+            cfg = GAME_CONFIG.get(game_type, {})
+            max_num = cfg.get('max_number', 55)
+            draws = _extract_draw_numbers(data)
+            if cfg.get('digit_game'):
+                predictor = DigitPredictor(max_num, cfg.get('pick_count', 3))
+            else:
+                predictor = StatisticalPredictor(max_num)
+            analysis = predictor.analyze(draws)
+            return jsonify(analysis)
+        except ImportError:
+            return jsonify(_compute_stdlib_analysis(game_type, data))
 
     return jsonify({'error': 'No data available'}), 404
 
@@ -239,15 +417,20 @@ def quick_predict(game_type):
     if err := _validate_game_type(game_type):
         return err
     try:
-        from ai_engine import EnsemblePredictor
-        ensemble = EnsemblePredictor(game_type)
-        draws = ensemble.load_data()
+        try:
+            from ai_engine import EnsemblePredictor
+            ensemble = EnsemblePredictor(game_type)
+            draws = ensemble.load_data()
 
-        if not draws:
-            return jsonify({'error': 'No data available'}), 404
+            if not draws:
+                return jsonify({'error': 'No data available'}), 404
 
-        # Use statistical predictor for quick prediction
-        predictions = ensemble.stat_predictor.predict(draws, ensemble.pick_count, 5)
+            predictions = ensemble.stat_predictor.predict(draws, ensemble.pick_count, 5)
+        except ImportError:
+            data = load_data(f'{game_type}.json')
+            if not data:
+                return jsonify({'error': 'No data available'}), 404
+            predictions = _stdlib_quick_predict(game_type, data, 5)
 
         return jsonify({
             'predictions': predictions,

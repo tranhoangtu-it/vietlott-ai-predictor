@@ -460,6 +460,7 @@ function initSimulator() {
     const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     bind('btnSimRandom', simRandom);
     bind('btnSimAI', simUseAI);
+    bind('btnSimOverdue', simUseOverdue);
     bind('btnSimClear', simClear);
     bind('btnSimDraw', () => simDraw(1));
     bind('btnSimAuto', () => simDraw(100));
@@ -573,6 +574,44 @@ async function simUseAI() {
     }
     updateSimSelectedDisplay();
     showToast('Đã dùng dự đoán AI!', 'success');
+}
+
+async function simUseOverdue() {
+    if (isDigitGame()) {
+        simRandom();
+        showToast('Game chữ số đã chọn bộ ngẫu nhiên', 'success');
+        return;
+    }
+    const raw = await loadHistoryData();
+    const draws = (Array.isArray(raw) ? raw : raw?.draws || [])
+        .map(d => (Array.isArray(d?.numbers) ? d.numbers : []))
+        .filter(d => d.length > 0);
+    if (!draws.length) {
+        showToast('Chưa có dữ liệu lịch sử để tính số quá hạn', 'error');
+        return;
+    }
+    const info = getGameInfo();
+    const maxN = info.max_number || 55;
+    const pick = currentGame === 'keno' ? 10 : (info.pick_count || 6);
+    const lastSeen = new Map();
+    for (let gap = 0; gap < draws.length; gap++) {
+        for (const n of draws[gap]) {
+            const num = Number(n);
+            if (num >= 1 && num <= maxN && !lastSeen.has(num)) {
+                lastSeen.set(num, gap);
+            }
+        }
+    }
+    const ranked = Array.from({ length: maxN }, (_, i) => {
+        const num = i + 1;
+        return { num, gap: lastSeen.has(num) ? lastSeen.get(num) : draws.length };
+    }).sort((a, b) => (b.gap - a.gap) || (a.num - b.num));
+    simSelected = ranked.slice(0, pick).map(r => r.num).sort((a, b) => a - b);
+    document.querySelectorAll('.sim-num').forEach(el => {
+        el.classList.toggle('selected', simSelected.includes(parseInt(el.dataset.num)));
+    });
+    updateSimSelectedDisplay();
+    showToast('Đã chọn bộ số lâu chưa ra!', 'success');
 }
 
 function simClear() {
