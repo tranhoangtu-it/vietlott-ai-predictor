@@ -28,7 +28,7 @@ from fixed_odds_economics import (
     max3d_value,
 )
 from backtest_scoring import PRIZE_TABLE, count_matches, lookup_prize, summarize
-from model_evaluation import GAME_SPECS, evaluate_game, skill_test
+from model_evaluation import GAME_SPECS, evaluate_game, repeat_test, skill_test
 from ticket_economics import GAMES, TICKET_PRICE, break_even_jackpot, ticket_value
 
 VALID_GAME_TYPES = {'power655', 'mega645', 'max3d'}
@@ -794,20 +794,26 @@ def get_number_gaps(game_type):
     })
 
 
+def _parse_top_param(*, default: int = 15, maximum: int = 50) -> tuple[int | None, tuple | None]:
+    top_raw = request.args.get('top', str(default))
+    try:
+        top = int(top_raw)
+    except ValueError:
+        return None, (jsonify({'error': f'Invalid top parameter: {top_raw}'}), 400)
+    if top < 1:
+        return None, (jsonify({'error': 'top must be at least 1'}), 400)
+    return min(maximum, top), None
+
+
 @app.route('/api/pairs/<game_type>')
 def get_pairs(game_type):
     """Return top co-occurring number pairs and triplets for a lottery game."""
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
         return err
 
-    top_raw = request.args.get('top', '15')
-    try:
-        top = int(top_raw)
-    except ValueError:
-        return jsonify({'error': f'Invalid top parameter: {top_raw}'}), 400
-    if top < 1:
-        return jsonify({'error': 'top must be at least 1'}), 400
-    top = min(50, top)
+    top, err_resp = _parse_top_param(default=15, maximum=50)
+    if err_resp is not None:
+        return err_resp
 
     spec = GAME_SPECS[game_type]
     pool, drawn = spec['pool'], spec['drawn']
@@ -857,6 +863,75 @@ def get_pairs(game_type):
         'expected_pair_pct': expected_pair_pct,
         'top_pairs': top_pairs,
         'top_triplets': top_triplets,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/streaks/<game_type>')
+def get_streaks(game_type):
+    """Return per-ball consecutive hit streaks, droughts, and consecutive-draw repeat stats."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    top, err_resp = _parse_top_param(default=10, maximum=50)
+    if err_resp is not None:
+        return err_resp
+
+    spec = GAME_SPECS[game_type]
+    pool, drawn = spec['pool'], spec['drawn']
+    draws = []
+    for raw_draw in _extract_draw_numbers(load_data(f'{game_type}.json')):
+        if len(raw_draw) >= drawn:
+            valid = sorted({n for n in raw_draw[:drawn] if isinstance(n, int) and 1 <= n <= pool})
+            if len(valid) == drawn:
+                draws.append(valid)
+
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    counts = {n: 0 for n in range(1, pool + 1)}
+    cur_hit = {n: 0 for n in range(1, pool + 1)}
+    max_hit = {n: 0 for n in range(1, pool + 1)}
+    cur_gap = {n: 0 for n in range(1, pool + 1)}
+    max_gap = {n: 0 for n in range(1, pool + 1)}
+
+    for draw in draws:
+        draw_set = set(draw)
+        for n in range(1, pool + 1):
+            if n in draw_set:
+                counts[n] += 1
+                cur_hit[n] += 1
+                if cur_hit[n] > max_hit[n]:
+                    max_hit[n] = cur_hit[n]
+                cur_gap[n] = 0
+            else:
+                cur_hit[n] = 0
+                cur_gap[n] += 1
+                if cur_gap[n] > max_gap[n]:
+                    max_gap[n] = cur_gap[n]
+
+    rows = [
+        {
+            'number': n,
+            'count': counts[n],
+            'current_hit_streak': cur_hit[n],
+            'max_hit_streak': max_hit[n],
+            'current_gap_draws': cur_gap[n],
+            'max_gap_draws': max_gap[n],
+        }
+        for n in range(1, pool + 1)
+    ]
+
+    repeats = repeat_test(draws, pool) if len(draws) >= 2 else None
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': len(draws),
+        'longest_active_streaks': sorted(rows, key=lambda r: (-r['current_hit_streak'], -r['max_hit_streak'], r['number']))[:top],
+        'longest_historical_streaks': sorted(rows, key=lambda r: (-r['max_hit_streak'], -r['count'], r['number']))[:top],
+        'longest_historical_droughts': sorted(rows, key=lambda r: (-r['max_gap_draws'], -r['current_gap_draws'], r['number']))[:top],
+        'consecutive_repeats': repeats,
         'generated_at': datetime.now().isoformat(),
     })
 

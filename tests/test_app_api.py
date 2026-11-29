@@ -330,6 +330,36 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_data['winning_draws_count'], 1)
                 self.assertEqual(lim_data['total_prize_vnd'], 50_000)
 
+    def test_streaks_endpoint_computes_streaks_droughts_and_repeats(self):
+        self.assertEqual(self.client.get('/api/streaks/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/streaks/mega645?top=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/streaks/mega645?top=abc').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                {'draw_id': '002', 'numbers': [1, 7, 8, 9, 10, 11]},
+                {'draw_id': '003', 'numbers': [2, 12, 13, 14, 15, 16]},
+                {'draw_id': '004', 'numbers': [2, 17, 18, 19, 20, 21]},
+            ]
+            Path(tmpdir, 'mega645.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/streaks/power655')
+                self.assertEqual(missing.status_code, 404)
+
+                res = self.client.get('/api/streaks/mega645?top=3')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['longest_active_streaks'][0]['number'], 2)
+                self.assertEqual(data['longest_active_streaks'][0]['current_hit_streak'], 2)
+                self.assertEqual(data['longest_active_streaks'][0]['max_hit_streak'], 2)
+                droughts = data['longest_historical_droughts']
+                self.assertEqual([row['number'] for row in droughts], [22, 23, 24])
+                self.assertEqual(droughts[0]['max_gap_draws'], 4)
+                self.assertIsNotNone(data['consecutive_repeats'])
+                self.assertEqual(data['consecutive_repeats']['mean_matches'], 0.6667)
+
 
 if __name__ == '__main__':
     unittest.main()
