@@ -1648,6 +1648,69 @@ def get_digit_endings(game_type):
     })
 
 
+@app.route('/api/high-low/<game_type>')
+def get_high_low_balance(game_type):
+    """Return low/high split distribution (<= pool//2 vs > pool//2) vs exact hypergeometric odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    total = len(draws)
+    midpoint = pool // 2
+    low_pool = midpoint
+    high_pool = pool - midpoint
+    balanced_targets = {drawn // 2} if drawn % 2 == 0 else {drawn // 2, (drawn + 1) // 2}
+
+    high_counts: Counter[int] = Counter()
+    sum_high = 0
+    balanced_draws = 0
+    for draw in draws:
+        high_cnt = sum(1 for n in draw if n > midpoint)
+        high_counts[high_cnt] += 1
+        sum_high += high_cnt
+        if high_cnt in balanced_targets:
+            balanced_draws += 1
+
+    total_combos = math.comb(pool, drawn)
+
+    def _split_prob_pct(high_k: int) -> float:
+        return (math.comb(high_pool, high_k) * math.comb(low_pool, drawn - high_k) / total_combos) * 100.0
+
+    split_dist = [
+        {
+            'low_count': drawn - k,
+            'high_count': k,
+            'label': f'{drawn - k} Thấp / {k} Cao',
+            'count': high_counts[k],
+            'share_pct': round((high_counts[k] / total) * 100.0, 2),
+            'theoretical_pct': round(_split_prob_pct(k), 2),
+        }
+        for k in range(drawn + 1)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'midpoint': midpoint,
+        'limit': limit,
+        'total_draws': total,
+        'mean_high_count': round(sum_high / total, 2),
+        'balanced_draws': balanced_draws,
+        'balanced_share_pct': round((balanced_draws / total) * 100.0, 2),
+        'theoretical_balanced_pct': round(sum(_split_prob_pct(k) for k in balanced_targets), 2),
+        'split_distribution': split_dist,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

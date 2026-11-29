@@ -668,6 +668,44 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.status_code, 200)
                 self.assertEqual(lim.get_json()['all_distinct_ending_draws'], 0)
 
+    def test_high_low_endpoint_computes_split_distribution_and_hypergeometric_balance(self):
+        self.assertEqual(self.client.get('/api/high-low/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/high-low/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/high-low/power655').status_code, 404)
+
+                # mega645 midpoint = 45 // 2 = 22 (low: 1..22, high: 23..45)
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 25, 30, 40]},   # 3 low / 3 high (balanced)
+                    {'draw_id': '002', 'numbers': [1, 2, 3, 4, 5, 6]},      # 6 low / 0 high (unbalanced)
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/high-low/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['midpoint'], 22)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['mean_high_count'], 1.5)
+                self.assertEqual(data['balanced_draws'], 1)
+                self.assertEqual(data['balanced_share_pct'], 50.0)
+                self.assertAlmostEqual(
+                    sum(row['theoretical_pct'] for row in data['split_distribution']),
+                    100.0,
+                    places=1,
+                )
+                row3 = next(r for r in data['split_distribution'] if r['high_count'] == 3)
+                self.assertEqual(row3['label'], '3 Thấp / 3 Cao')
+                self.assertEqual(row3['count'], 1)
+                self.assertEqual(data['theoretical_balanced_pct'], row3['theoretical_pct'])
+
+                lim = self.client.get('/api/high-low/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                self.assertEqual(lim.get_json()['total_draws'], 1)
+                self.assertEqual(lim.get_json()['balanced_draws'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

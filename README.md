@@ -68,6 +68,7 @@ python -m unittest discover tests
 | `GET /api/sum-ranges/<game_type>` | Ticket sum-range histogram & theoretical hypergeometric bell moments (`?bucket_size=5..100`, `?limit=`) |
 | `GET /api/consecutive/<game_type>` | Within-draw consecutive runs, adjacent pairs & ±1 carryover transitions (`?top=1..50`, `?limit=`) |
 | `GET /api/digit-endings/<game_type>` | Unit-digit (`0..9`) ending frequencies & same-ending collision stats (`?limit=`) |
+| `GET /api/high-low/<game_type>` | Low/high split distribution vs exact hypergeometric odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

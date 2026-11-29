@@ -201,6 +201,7 @@ function initTicketBacktester() {
     const btnBellSum = document.getElementById('btnBellSumBacktest');
     const btnNoAdjacent = document.getElementById('btnNoAdjacentBacktest');
     const btnDistinctEndings = document.getElementById('btnDistinctEndingsBacktest');
+    const btnHighLow = document.getElementById('btnHighLowBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -543,6 +544,22 @@ function initTicketBacktester() {
                 picked.push(...extras);
             }
             input.value = picked.sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnHighLow) {
+        btnHighLow.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const midpoint = Math.floor(spec.pool / 2);
+            const lows = Array.from({ length: midpoint }, (_, i) => i + 1);
+            const highs = Array.from({ length: spec.pool - midpoint }, (_, i) => midpoint + i + 1);
+            const lowNeed = Math.floor(spec.pick / 2);
+            const picked = [
+                ...sampleFrom(lows, lowNeed),
+                ...sampleFrom(highs, spec.pick - lowNeed),
+            ].sort((a, b) => a - b);
+            input.value = picked.join(', ');
             await runClientTicketBacktest();
         });
     }
