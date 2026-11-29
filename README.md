@@ -73,6 +73,7 @@ python -m unittest discover tests
 | `GET /api/parity/<game_type>` | Odd/even ball distribution vs exact hypergeometric odds plus alternating-parity share (`?limit=`) |
 | `GET /api/primes/<game_type>` | Prime-number ball distribution, zero-prime & prime-heavy shares vs hypergeometric odds (`?limit=`) |
 | `GET /api/quadrants/<game_type>` | 4-zone pool ball shares and exact inclusion-exclusion full-coverage odds (`?limit=`) |
+| `GET /api/triplets/<game_type>` | Top co-occurring 3-number triplets, draw share, and hypergeometric lift (`?top=`, `?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

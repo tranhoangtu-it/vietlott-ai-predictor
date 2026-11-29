@@ -206,6 +206,7 @@ function initTicketBacktester() {
     const btnAltParity = document.getElementById('btnAlternatingParityBacktest');
     const btnZeroPrime = document.getElementById('btnZeroPrimeBacktest');
     const btnFourZones = document.getElementById('btnFourZonesBacktest');
+    const btnHotTriplet = document.getElementById('btnHotTripletBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -649,6 +650,68 @@ function initTicketBacktester() {
                 if (!used.has(n)) rest.push(n);
             }
             const full = [...picked, ...sampleFrom(rest, Math.max(0, spec.pick - picked.length))]
+                .slice(0, spec.pick)
+                .sort((a, b) => a - b);
+            input.value = full.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnHotTriplet) {
+        btnHotTriplet.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const selected = new Set();
+            try {
+                const res = await fetchJSON(`/api/triplets/${encodeURIComponent(game)}?top=10&limit=300`);
+                const list = Array.isArray(res?.top_triplets) ? res.top_triplets : [];
+                if (list.length > 0) {
+                    const pickIdx = Math.floor(Math.random() * Math.min(5, list.length));
+                    for (const n of list[pickIdx]?.numbers || []) {
+                        if (selected.size < spec.pick && n >= 1 && n <= spec.pool) {
+                            selected.add(n);
+                        }
+                    }
+                }
+            } catch (_) {
+                // fallback to local draw history below when static site runs offline
+            }
+
+            if (selected.size < 3) {
+                try {
+                    const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+                    const recent = (Array.isArray(history) ? history : history?.draws || [])
+                        .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                        .filter(d => d.length >= spec.drawn)
+                        .slice(0, 120);
+                    const tripCounts = new Map();
+                    for (const d of recent) {
+                        const uniq = [...new Set(d.filter(n => n >= 1 && n <= spec.pool))].sort((a, b) => a - b);
+                        for (let i = 0; i < uniq.length; i++) {
+                            for (let j = i + 1; j < uniq.length; j++) {
+                                for (let k = j + 1; k < uniq.length; k++) {
+                                    const key = `${uniq[i]}-${uniq[j]}-${uniq[k]}`;
+                                    tripCounts.set(key, (tripCounts.get(key) || 0) + 1);
+                                }
+                            }
+                        }
+                    }
+                    const ranked = [...tripCounts.entries()].sort((a, b) => b[1] - a[1]);
+                    if (ranked.length > 0) {
+                        for (const n of ranked[0][0].split('-').map(Number)) {
+                            if (selected.size < spec.pick) selected.add(n);
+                        }
+                    }
+                } catch (_) {
+                    // ignore offline fallback errors and fill uniformly below
+                }
+            }
+
+            const remaining = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (!selected.has(n)) remaining.push(n);
+            }
+            const full = [...selected, ...sampleFrom(remaining, Math.max(0, spec.pick - selected.size))]
                 .slice(0, spec.pick)
                 .sort((a, b) => a - b);
             input.value = full.join(', ');

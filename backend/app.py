@@ -1995,6 +1995,63 @@ def get_quadrant_balance_analytics(game_type):
     })
 
 
+@app.route('/api/triplets/<game_type>')
+def get_triplets(game_type):
+    """Return top co-occurring 3-number combinations and hypergeometric odds for a lottery game."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    top, err_resp = _parse_top_param(default=15, maximum=50)
+    if err_resp is not None:
+        return err_resp
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+    if drawn < 3:
+        return jsonify({'error': f'{game_type} draws fewer than 3 numbers'}), 400
+
+    total_draws = len(draws)
+    total_possible_triplets = math.comb(pool, 3)
+    single_triplet_prob = math.comb(pool - 3, drawn - 3) / math.comb(pool, drawn)
+    single_triplet_draw_prob_pct = round(single_triplet_prob * 100.0, 4)
+    expected_appearances = round(total_draws * single_triplet_prob, 4)
+
+    counts: Counter[tuple[int, int, int]] = Counter()
+    for draw in draws:
+        counts.update(combinations(draw, 3))
+
+    top_triplets = [
+        {
+            'numbers': [a, b, c],
+            'count': cnt,
+            'draw_share_pct': round((cnt / total_draws) * 100.0, 2),
+            'lift_vs_expected': round(cnt / (total_draws * single_triplet_prob), 3)
+            if single_triplet_prob > 0
+            else 0.0,
+        }
+        for (a, b, c), cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'unique_triplets_observed': len(counts),
+        'total_possible_triplets': total_possible_triplets,
+        'single_triplet_draw_prob_pct': single_triplet_draw_prob_pct,
+        'expected_appearances': expected_appearances,
+        'top_triplets': top_triplets,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

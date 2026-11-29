@@ -850,6 +850,43 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim.status_code, 200)
                 self.assertEqual(lim.get_json()['full_coverage_draws'], 1)
 
+    def test_triplets_endpoint_computes_top_three_combos_and_exact_hypergeometric_odds(self):
+        self.assertEqual(self.client.get('/api/triplets/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/triplets/mega645?top=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/triplets/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/triplets/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [3, 11, 22, 30, 35, 41]},
+                    {'draw_id': '002', 'numbers': [3, 11, 22, 31, 38, 44]},
+                    {'draw_id': '003', 'numbers': [1, 3, 11, 22, 40, 45]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/triplets/mega645?top=5')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['total_possible_triplets'], 14190)
+                self.assertEqual(data['single_triplet_draw_prob_pct'], 0.1409)
+                self.assertEqual(len(data['top_triplets']), 5)
+                top1 = data['top_triplets'][0]
+                self.assertEqual(top1['numbers'], [3, 11, 22])
+                self.assertEqual(top1['count'], 3)
+                self.assertEqual(top1['draw_share_pct'], 100.0)
+                self.assertGreater(top1['lift_vs_expected'], 100.0)
+
+                lim = self.client.get('/api/triplets/mega645?top=1&limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(len(lim_json['top_triplets']), 1)
+
 
 if __name__ == '__main__':
     unittest.main()
