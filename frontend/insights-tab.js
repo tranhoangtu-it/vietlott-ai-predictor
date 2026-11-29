@@ -223,8 +223,8 @@ function initTicketBacktester() {
             let picked = [];
             if (draws.length > 0) {
                 const lastSeen = new Map();
-                for (let idx = draws.length - 1, gap = 0; idx >= 0; idx--, gap++) {
-                    for (const num of draws[idx]) {
+                for (let gap = 0; gap < draws.length; gap++) {
+                    for (const num of draws[gap]) {
                         if (num >= 1 && num <= spec.pool && !lastSeen.has(num)) {
                             lastSeen.set(num, gap);
                         }
@@ -254,6 +254,31 @@ function initTicketBacktester() {
     }
 
     btnRun.addEventListener('click', () => runClientTicketBacktest());
+}
+
+function renderTicketBacktestTable(out, payload) {
+    const {
+        ticket, nDraws, totalSpent, totalWon, profit, roi,
+        bestMatch, wins, meanMatch, expectedMean, zScore, pValue, dist,
+    } = payload;
+    const breakdown = Object.keys(dist || {})
+        .map(Number)
+        .sort((a, b) => b - a)
+        .map(k => `${k} số: ${dist[k]} kỳ`)
+        .join(' · ');
+
+    out.innerHTML = `<div class="history-table"><table><thead><tr>
+        <th>Bộ số</th><th>Số kỳ kiểm chứng</th><th>Tổng chi</th><th>Tổng thưởng</th><th>ROI</th><th>Cao nhất</th><th>TB trúng vs may rủi</th>
+    </tr></thead><tbody><tr>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(ticket.join(' - '))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(nDraws.toLocaleString('vi-VN'))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalSpent))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalWon))}</td>
+        <td style="font-family:'JetBrains Mono',monospace;color:${profit >= 0 ? '#10b981' : '#ef4444'}">${esc(roi)}%</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(bestMatch)} (${esc(((wins / nDraws) * 100).toFixed(1))}% kỳ có thưởng)</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(meanMatch.toFixed(3))} vs ${esc(expectedMean.toFixed(3))} (z=${esc(zScore.toFixed(2))}, p=${esc(pValue.toFixed(3))})</td>
+    </tr></tbody></table></div>
+    <p style="margin-top:8px;color:var(--text-muted)">Phân bố số trùng: ${esc(breakdown)}</p>`;
 }
 
 async function runClientTicketBacktest() {
@@ -287,7 +312,27 @@ async function runClientTicketBacktest() {
         .filter(d => d.length >= spec.drawn);
 
     if (!draws.length) {
-        out.innerHTML = '<span style="color:#ef4444">Chưa có dữ liệu lịch sử để kiểm chứng.</span>';
+        const apiRes = await fetchJSON(`/api/check-ticket/${encodeURIComponent(game)}?numbers=${encodeURIComponent(ticket.join(','))}`);
+        if (!apiRes || !apiRes.draws_checked) {
+            out.innerHTML = '<span style="color:#ef4444">Chưa có dữ liệu lịch sử để kiểm chứng.</span>';
+            return;
+        }
+        const st = apiRes.skill_test || {};
+        renderTicketBacktestTable(out, {
+            ticket,
+            nDraws: apiRes.draws_checked,
+            totalSpent: apiRes.total_cost_vnd,
+            totalWon: apiRes.total_prize_vnd,
+            profit: apiRes.net_profit_vnd,
+            roi: Number(apiRes.roi_pct || 0).toFixed(1),
+            bestMatch: apiRes.best_match ?? 0,
+            wins: apiRes.winning_draws_count ?? 0,
+            meanMatch: Number(st.mean_matches ?? 0),
+            expectedMean: Number(st.expected_matches ?? 0),
+            zScore: Number(st.z ?? 0),
+            pValue: Number(st.p_value ?? 1),
+            dist: apiRes.match_distribution || {},
+        });
         return;
     }
 
@@ -322,22 +367,20 @@ async function runClientTicketBacktest() {
     const variance = spec.pick * p * (1 - p) * (spec.pool - spec.pick) / (spec.pool - 1);
     const zScore = (meanMatch - expectedMean) / Math.sqrt(variance / nDraws);
     const pValue = erfcApprox(Math.abs(zScore) / Math.SQRT2);
-    const breakdown = Object.keys(dist)
-        .map(Number)
-        .sort((a, b) => b - a)
-        .map(k => `${k} số: ${dist[k]} kỳ`)
-        .join(' · ');
 
-    out.innerHTML = `<div class="history-table"><table><thead><tr>
-        <th>Bộ số</th><th>Số kỳ kiểm chứng</th><th>Tổng chi</th><th>Tổng thưởng</th><th>ROI</th><th>Cao nhất</th><th>TB trúng vs may rủi</th>
-    </tr></thead><tbody><tr>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(ticket.join(' - '))}</td>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(nDraws.toLocaleString('vi-VN'))}</td>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalSpent))}</td>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalWon))}</td>
-        <td style="font-family:'JetBrains Mono',monospace;color:${profit >= 0 ? '#10b981' : '#ef4444'}">${esc(roi)}%</td>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(bestMatch)} (${esc(((wins / nDraws) * 100).toFixed(1))}% kỳ có thưởng)</td>
-        <td style="font-family:'JetBrains Mono',monospace">${esc(meanMatch.toFixed(3))} vs ${esc(expectedMean.toFixed(3))} (z=${esc(zScore.toFixed(2))}, p=${esc(pValue.toFixed(3))})</td>
-    </tr></tbody></table></div>
-    <p style="margin-top:8px;color:var(--text-muted)">Phân bố số trùng: ${esc(breakdown)}</p>`;
+    renderTicketBacktestTable(out, {
+        ticket,
+        nDraws,
+        totalSpent,
+        totalWon,
+        profit,
+        roi,
+        bestMatch,
+        wins,
+        meanMatch,
+        expectedMean,
+        zScore,
+        pValue,
+        dist,
+    });
 }

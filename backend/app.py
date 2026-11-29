@@ -158,21 +158,27 @@ def get_history(game_type):
     return jsonify({'error': 'No data available'}), 404
 
 
+def _parse_limit_param(raw_limit: str | None, *, maximum: int = 5000) -> tuple[int | None, tuple | None]:
+    if raw_limit is None or raw_limit == '':
+        return None, None
+    try:
+        limit = int(raw_limit)
+    except ValueError:
+        return None, (jsonify({'error': f'Invalid limit parameter (1-{maximum})'}), 400)
+    if limit < 1 or limit > maximum:
+        return None, (jsonify({'error': f'Invalid limit parameter (1-{maximum})'}), 400)
+    return limit, None
+
+
 @app.route('/api/history/<game_type>/export')
 def export_history_csv(game_type):
     """Download historical draw data as RFC-4180 CSV (newest draw first)."""
     if err := _validate_game_type(game_type):
         return err
 
-    limit = None
-    raw_limit = request.args.get('limit')
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except ValueError:
-            return jsonify({'error': 'Invalid limit parameter (1-5000)'}), 400
-        if limit < 1 or limit > 5000:
-            return jsonify({'error': 'Invalid limit parameter (1-5000)'}), 400
+    limit, err_resp = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if err_resp is not None:
+        return err_resp
 
     data = load_data(f'{game_type}.json')
     if not data:
@@ -625,6 +631,52 @@ def _parse_ticket_numbers(game_type: str) -> tuple[list[int] | None, tuple | Non
     return sorted(parsed), None
 
 
+def _score_ticket_against_records(game_type: str, ticket: list[int], records: list[dict]) -> dict | None:
+    spec = GAME_SPECS[game_type]
+    drawn, pool, pick = spec['drawn'], spec['pool'], spec['pick']
+    valid_records = [
+        r for r in records
+        if isinstance(r, dict) and isinstance(r.get('numbers'), list) and len(r['numbers']) >= drawn
+    ]
+    if not valid_records:
+        return None
+
+    ticket_set = set(ticket)
+    matches: list[int] = []
+    prizes: list[int] = []
+    distribution: dict[str, int] = {}
+    tier_counts: dict[str, int] = {}
+    winning_draws_chrono: list[dict] = []
+
+    for r in valid_records:
+        draw_nums = r['numbers'][:drawn]
+        m = count_matches(ticket, draw_nums, is_digit=False)
+        prize = lookup_prize(game_type, m)
+        matches.append(m)
+        prizes.append(prize)
+        key = str(m)
+        distribution[key] = distribution.get(key, 0) + 1
+        if prize > 0:
+            tier_counts[key] = tier_counts.get(key, 0) + 1
+            winning_draws_chrono.append({
+                'draw_id': r.get('draw_id') or r.get('id'),
+                'date': r.get('date'),
+                'numbers': draw_nums,
+                'matched': sorted(n for n in draw_nums if n in ticket_set),
+                'match_count': m,
+                'prize_vnd': prize,
+            })
+
+    return {
+        'draws_tested': len(valid_records),
+        'summary': summarize(prizes, matches),
+        'skill_test': skill_test(matches, pool, drawn, pick),
+        'match_distribution': distribution,
+        'tier_counts': tier_counts,
+        'winning_draws': list(reversed(winning_draws_chrono)),
+    }
+
+
 @app.route('/api/backtest-ticket/<game_type>', methods=['GET', 'POST'])
 def backtest_ticket(game_type):
     """Score a candidate ticket against historical draws with prize P/L and z-test stats."""
@@ -635,26 +687,64 @@ def backtest_ticket(game_type):
     if err_resp is not None:
         return err_resp
 
-    spec = GAME_SPECS[game_type]
-    drawn, pool, pick = spec['drawn'], spec['pool'], spec['pick']
-    draws = [d[:drawn] for d in _extract_draw_numbers(load_data(f'{game_type}.json')) if len(d) >= drawn]
-    if not draws:
+    raw = load_data(f'{game_type}.json')
+    records = raw.get('draws', []) if isinstance(raw, dict) else (raw or [])
+    scored = _score_ticket_against_records(game_type, ticket, records)
+    if scored is None:
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
-
-    matches = [count_matches(ticket, d, is_digit=False) for d in draws]
-    prizes = [lookup_prize(game_type, m) for m in matches]
-    distribution: dict[str, int] = {}
-    for m in matches:
-        key = str(m)
-        distribution[key] = distribution.get(key, 0) + 1
 
     return jsonify({
         'game_type': game_type,
         'ticket': ticket,
-        'draws_tested': len(draws),
-        'summary': summarize(prizes, matches),
-        'skill_test': skill_test(matches, pool, drawn, pick),
-        'match_distribution': distribution,
+        'draws_tested': scored['draws_tested'],
+        'summary': scored['summary'],
+        'skill_test': scored['skill_test'],
+        'match_distribution': scored['match_distribution'],
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/check-ticket/<game_type>')
+def check_ticket(game_type):
+    """Check a ticket against the latest historical draws (stdlib-only) with prize breakdown."""
+    if err := _validate_game_type(game_type, set(PRIZE_TABLE)):
+        return err
+
+    ticket, err_resp = _parse_ticket_numbers(game_type)
+    if err_resp is not None:
+        return err_resp
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    raw = load_data(f'{game_type}.json')
+    records = raw.get('draws', []) if isinstance(raw, dict) else (raw or [])
+    if limit is not None and isinstance(records, list):
+        records = records[-limit:]
+
+    scored = _score_ticket_against_records(game_type, ticket, records)
+    if scored is None:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    summary = scored['summary']
+    winning_draws = scored['winning_draws']
+    return jsonify({
+        'game_type': game_type,
+        'ticket': ticket,
+        'limit': limit,
+        'draws_checked': scored['draws_tested'],
+        'winning_draws_count': len(winning_draws),
+        'total_cost_vnd': summary['total_spent'],
+        'total_prize_vnd': summary['total_won'],
+        'net_profit_vnd': summary['profit'],
+        'roi_pct': summary['roi'],
+        'best_match': summary['best_match'],
+        'match_distribution': scored['match_distribution'],
+        'tier_counts': scored['tier_counts'],
+        'summary': summary,
+        'skill_test': scored['skill_test'],
+        'winning_draws': winning_draws[:20],
         'generated_at': datetime.now().isoformat(),
     })
 

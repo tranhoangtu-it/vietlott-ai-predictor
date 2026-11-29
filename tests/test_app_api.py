@@ -292,6 +292,44 @@ class AppApiTests(unittest.TestCase):
                     self.assertEqual(len(set(item['numbers'])), 6)
                     self.assertEqual(item['method'], 'Statistical Analysis')
 
+    def test_check_ticket_endpoint_scoring_limit_and_validation(self):
+        self.assertEqual(self.client.get('/api/check-ticket/max3d?numbers=1,2,3,4,5,6').status_code, 400)
+        self.assertEqual(self.client.get('/api/check-ticket/power655').status_code, 400)
+        self.assertEqual(self.client.get('/api/check-ticket/power655?numbers=1,1,2,3,4,5').status_code, 400)
+        self.assertEqual(self.client.get('/api/check-ticket/power655?numbers=1,2,3,4,5,99').status_code, 400)
+        self.assertEqual(self.client.get('/api/check-ticket/power655?numbers=1,2,3,4,5,6&limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            draws = [
+                {'draw_id': '001', 'date': '2026-11-24', 'numbers': [1, 2, 3, 4, 5, 6]},
+                {'draw_id': '002', 'date': '2026-11-26', 'numbers': [1, 2, 3, 20, 21, 22]},
+                {'draw_id': '003', 'date': '2026-11-28', 'numbers': [10, 11, 12, 13, 14, 15]},
+            ]
+            Path(tmpdir, 'power655.json').write_text(json.dumps(draws), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing_mega = self.client.get('/api/check-ticket/mega645?numbers=1,2,3,4,5,6')
+                self.assertEqual(missing_mega.status_code, 404)
+
+                res = self.client.get('/api/check-ticket/power655?numbers=6,5,4,3,2,1')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['ticket'], [1, 2, 3, 4, 5, 6])
+                self.assertEqual(data['draws_checked'], 3)
+                self.assertEqual(data['winning_draws_count'], 2)
+                self.assertEqual(data['total_cost_vnd'], 30_000)
+                self.assertEqual(data['total_prize_vnd'], 30_000_050_000)
+                self.assertEqual(data['tier_counts']['6'], 1)
+                self.assertEqual(data['tier_counts']['3'], 1)
+                self.assertEqual(data['winning_draws'][0]['draw_id'], '002')
+                self.assertEqual(data['winning_draws'][0]['match_count'], 3)
+
+                limited = self.client.get('/api/check-ticket/power655?numbers=1,2,3,4,5,6&limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['draws_checked'], 2)
+                self.assertEqual(lim_data['winning_draws_count'], 1)
+                self.assertEqual(lim_data['total_prize_vnd'], 50_000)
+
 
 if __name__ == '__main__':
     unittest.main()
