@@ -1,8 +1,10 @@
 """
 Vietlott Predictor - Flask API Server
 """
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
+import csv
+import io
 import json
 import os
 import sys
@@ -150,6 +152,58 @@ def get_history(game_type):
         })
 
     return jsonify({'error': 'No data available'}), 404
+
+
+@app.route('/api/history/<game_type>/export')
+def export_history_csv(game_type):
+    """Download historical draw data as RFC-4180 CSV (newest draw first)."""
+    if err := _validate_game_type(game_type):
+        return err
+
+    limit = None
+    raw_limit = request.args.get('limit')
+    if raw_limit is not None:
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return jsonify({'error': 'Invalid limit parameter (1-5000)'}), 400
+        if limit < 1 or limit > 5000:
+            return jsonify({'error': 'Invalid limit parameter (1-5000)'}), 400
+
+    data = load_data(f'{game_type}.json')
+    if not data:
+        return jsonify({'error': 'No data available'}), 404
+
+    draws = list(reversed(data))
+    if limit is not None:
+        draws = draws[:limit]
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator='\n')
+    writer.writerow(['draw_id', 'date', 'numbers', 'power', 'large_small', 'total'])
+    for draw in draws:
+        nums = draw.get('numbers') or []
+        num_str = ' '.join(str(n) for n in nums)
+        total = draw.get('total')
+        if total is None and nums:
+            try:
+                total = sum(int(n) for n in nums)
+            except (TypeError, ValueError):
+                total = ''
+        writer.writerow([
+            draw.get('draw_id') or draw.get('id') or '',
+            draw.get('date') or '',
+            num_str,
+            draw.get('power') if draw.get('power') is not None else '',
+            draw.get('large_small') or '',
+            total if total is not None else '',
+        ])
+
+    return Response(
+        buf.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': f'attachment; filename="{game_type}_history.csv"'},
+    )
 
 
 @app.route('/api/analysis/<game_type>')

@@ -149,6 +149,36 @@ class AppApiTests(unittest.TestCase):
                 self.assertFalse(payload['artifacts']['economics'])
                 self.assertIn('break_even_jackpot', payload['economics_min_jackpot']['power655'])
 
+    def test_export_history_csv_endpoint_and_validation(self):
+        bad_game = self.client.get('/api/history/keno/export')
+        self.assertEqual(bad_game.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            Path(tmpdir, 'power655.json').write_text(
+                json.dumps([
+                    {'draw_id': '00100', 'date': '2026-11-26', 'numbers': [1, 2, 3, 4, 5, 6], 'power': 12},
+                    {'draw_id': '00101', 'date': '2026-11-28', 'numbers': [7, 8, 9, 10, 11, 12], 'power': 33},
+                    {'draw_id': '00102', 'date': '2026-11-29', 'numbers': [13, 14, 15, 16, 17, 18], 'power': 44},
+                ]),
+                encoding='utf-8',
+            )
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                bad_limit = self.client.get('/api/history/power655/export?limit=0')
+                self.assertEqual(bad_limit.status_code, 400)
+
+                bad_limit_str = self.client.get('/api/history/power655/export?limit=abc')
+                self.assertEqual(bad_limit_str.status_code, 400)
+
+                resp = self.client.get('/api/history/power655/export?limit=2')
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn('text/csv', resp.content_type)
+                self.assertIn('power655_history.csv', resp.headers.get('Content-Disposition', ''))
+                lines = resp.get_data(as_text=True).strip().splitlines()
+                self.assertEqual(len(lines), 3)
+                self.assertEqual(lines[0], 'draw_id,date,numbers,power,large_small,total')
+                self.assertTrue(lines[1].startswith('00102,2026-11-29,13 14 15 16 17 18,44,,93'))
+                self.assertTrue(lines[2].startswith('00101,2026-11-28,7 8 9 10 11 12,33,,57'))
+
 
 if __name__ == '__main__':
     unittest.main()

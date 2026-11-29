@@ -53,6 +53,7 @@ python -m unittest discover tests
 | `GET /api/status` | System readiness & dataset availability |
 | `GET /api/predictions/<game_type>` | Latest model predictions (`power655`, `mega645`, `max3d`) |
 | `GET /api/history/<game_type>` | Paginated draw history (`page`, `per_page`) |
+| `GET /api/history/<game_type>/export` | Download draw history as RFC-4180 CSV (`limit` optional, newest first) |
 | `GET /api/analysis/<game_type>` | Statistical distribution & frequency metrics |
 | `GET /api/economics` | After-tax expected value (`ticket_value`) & `kelly_fraction` |
 | `GET /api/bankroll-risk/<game_type>` | Monte Carlo bankroll ruin quantiles (`power655`, `mega645`) |

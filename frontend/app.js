@@ -79,9 +79,11 @@ function initButtons() {
     const btnRefresh = document.getElementById('btnRefreshPred');
     const btnPrev = document.getElementById('btnPrevPage');
     const btnNext = document.getElementById('btnNextPage');
+    const btnExportCsv = document.getElementById('btnExportHistoryCsv');
     if (btnRefresh) btnRefresh.addEventListener('click', () => { predictionsData = null; loadDashboard(); });
     if (btnPrev) btnPrev.addEventListener('click', () => { if (currentPage > 1) { currentPage--; loadHistory(); } });
     if (btnNext) btnNext.addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; loadHistory(); } });
+    if (btnExportCsv) btnExportCsv.addEventListener('click', exportHistoryCsv);
     initAutoplayPagination();
 }
 
@@ -331,6 +333,37 @@ function renderHistory(draws) {
         </tr>`;
     });
     c.innerHTML = html + '</tbody></table></div>';
+}
+
+async function exportHistoryCsv() {
+    const draws = await loadHistoryData();
+    if (!draws?.length) return;
+    const csvEscape = (v) => {
+        const s = v === null || v === undefined ? '' : String(v);
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = ['draw_id', 'date', 'numbers', 'power', 'large_small', 'total'].join(',');
+    const rows = draws.map((d) => {
+        const nums = d.numbers || [];
+        const sum = d.total ?? nums.reduce((acc, n) => acc + (parseInt(n, 10) || 0), 0);
+        return [
+            d.draw_id || d.id || '',
+            d.date || '',
+            nums.join(' '),
+            d.power ?? '',
+            d.large_small || '',
+            sum,
+        ].map(csvEscape).join(',');
+    });
+    const blob = new Blob([[header, ...rows].join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${currentGame}_history.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
 }
 
 // ============================================
