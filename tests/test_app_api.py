@@ -69,6 +69,17 @@ class AppApiTests(unittest.TestCase):
         bad_bankroll = self.client.get('/api/bankroll-risk/mega645?bankroll=-100')
         self.assertEqual(bad_bankroll.status_code, 400)
 
+    def test_fixed_odds_endpoint(self):
+        resp = self.client.get('/api/fixed-odds')
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertEqual(payload['stake_vnd'], 10000)
+        self.assertLess(payload['keno_level10']['return_ratio'], 1.0)
+        self.assertLess(payload['max3d']['return_ratio'], 1.0)
+        bets = payload['bingo18']['bets']
+        self.assertGreaterEqual(len(bets), 20)
+        self.assertTrue(all(b['return_ratio'] < 1.0 for b in bets))
+
 
 if __name__ == '__main__':
     unittest.main()

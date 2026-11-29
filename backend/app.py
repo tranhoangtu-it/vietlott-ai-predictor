@@ -13,6 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from scraper import collect_all_data, load_data, DATA_DIR
 from bankroll_risk import kelly_fraction, simulate_bankroll_ruin
+from fixed_odds_economics import (
+    STAKE,
+    bingo18_bets,
+    bingo18_realized,
+    keno_level10_value,
+    max3d_realized,
+    max3d_value,
+)
 from ticket_economics import GAMES, TICKET_PRICE, ticket_value
 
 VALID_GAME_TYPES = {'power655', 'mega645', 'max3d'}
@@ -257,6 +265,44 @@ def get_bankroll_risk(game_type):
     return jsonify({
         'game_type': game_type,
         **report,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/fixed-odds')
+def get_fixed_odds():
+    """Return exact expected return (and optional historical realized return) for fixed-prize games."""
+    bingo_raw = load_data('bingo18.json')
+    bingo_records = bingo_raw.get('draws', []) if isinstance(bingo_raw, dict) else (bingo_raw or [])
+    bingo_draws = [r['numbers'] for r in bingo_records if isinstance(r, dict) and len(r.get('numbers', [])) >= 3]
+    bingo_theory = bingo18_bets()
+    if bingo_draws:
+        realized_map = {item['bet']: item['realized_return'] for item in bingo18_realized(bingo_draws)}
+        bingo_bets = [{**b, 'realized_return': realized_map.get(b['bet'])} for b in bingo_theory]
+    else:
+        bingo_bets = bingo_theory
+
+    max3d_raw = load_data('max3d.json')
+    max3d_records = max3d_raw.get('draws', []) if isinstance(max3d_raw, dict) else (max3d_raw or [])
+    max3d_prizes = []
+    for r in max3d_records:
+        if not isinstance(r, dict):
+            continue
+        prizes = r.get('all_prizes') if isinstance(r.get('all_prizes'), dict) else r.get('prizes')
+        if isinstance(prizes, dict):
+            max3d_prizes.append(prizes)
+    max3d_out = max3d_value()
+    if max3d_prizes:
+        max3d_out['realized'] = max3d_realized(max3d_prizes)
+
+    return jsonify({
+        'stake_vnd': STAKE,
+        'bingo18': {
+            'draws': len(bingo_draws),
+            'bets': bingo_bets,
+        },
+        'max3d': max3d_out,
+        'keno_level10': keno_level10_value(),
         'generated_at': datetime.now().isoformat(),
     })
 

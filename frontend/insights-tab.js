@@ -51,6 +51,7 @@ function renderEconomics(data) {
     });
     el.innerHTML = html + '</tbody></table></div>';
     const fixedRows = renderFixedOdds(data.fixed_odds);
+    renderBankrollRisk(games);
 
     const worst = games.reduce((a, b) => (a.value.expected_value < b.value.expected_value ? a : b));
     const loss = Math.round(-worst.value.expected_value).toLocaleString('vi-VN');
@@ -97,6 +98,41 @@ function renderFixedOdds(fixed) {
     const fair = bingo?.dice_fairness;
     el.innerHTML = html + '</tbody></table></div>' + (fair ? `<p style="color:var(--text-muted);margin-top:8px">Xúc xắc Bingo18 có công bằng không? Chi-square trên ${esc((bingo.draws * 3).toLocaleString('vi-VN'))} lần gieo: p=${esc(fair.p_value.toFixed(3))} (${fair.p_value < SIGNIFICANCE ? 'có dấu hiệu lệch' : 'không có bằng chứng lệch'}).</p>` : '');
     return rows.filter((r, i, all) => all.findIndex(x => x.game === r.game) === i);
+}
+
+function renderBankrollRisk(games) {
+    const el = document.getElementById('insBankrollRisk');
+    const note = document.getElementById('insBankrollNote');
+    if (!el) return;
+    const rows = (games || []).filter(g => g.bankroll_100_draws);
+    if (!rows.length) {
+        el.innerHTML = '<p style="color:var(--text-muted)">Chưa có dữ liệu mô phỏng rủi ro vốn.</p>';
+        if (note) note.textContent = '';
+        return;
+    }
+    const pct = v => (v * 100).toFixed(1) + '%';
+    let html = `<div class="history-table"><table><thead><tr>
+        <th>Loại hình</th><th>Kelly tối ưu</th><th>Xác suất lỗ ròng (100 kỳ)</th>
+        <th>Xác suất cháy vốn</th><th>Trung vị vốn cuối</th><th>Khoảng 5% – 95%</th>
+    </tr></thead><tbody>`;
+    rows.forEach(g => {
+        const b = g.bankroll_100_draws;
+        const kelly = g.kelly_fraction ?? 0;
+        html += `<tr>
+            <td><strong>${esc(g.name)}</strong></td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc((kelly * 100).toFixed(2))}%</td>
+            <td style="font-family:'JetBrains Mono',monospace;color:#ef4444;font-weight:600">${esc(pct(b.prob_net_loss))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(pct(b.prob_ruin))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(b.median_final_vnd))}</td>
+            <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(b.p05_final_vnd))} – ${esc(formatBigVND(b.p95_final_vnd))}</td>
+        </tr>`;
+    });
+    el.innerHTML = html + '</tbody></table></div>';
+    if (note) {
+        note.textContent = rows.every(g => (g.kelly_fraction ?? 0) === 0)
+            ? 'Kelly = 0%: kỳ vọng sau thuế âm ở mức jackpot hiện tại, mức cược tối ưu toán học là 0đ.'
+            : 'Kelly dương chỉ xuất hiện khi jackpot tích lũy vượt ngưỡng hòa vốn sau thuế và chia giải.';
+    }
 }
 
 function renderEvaluation(report) {

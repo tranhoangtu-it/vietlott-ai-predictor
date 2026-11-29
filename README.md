@@ -55,6 +55,7 @@ python -m unittest discover tests
 | `GET /api/analysis/<game_type>` | Statistical distribution & frequency metrics |
 | `GET /api/economics` | After-tax expected value (`ticket_value`) & `kelly_fraction` |
 | `GET /api/bankroll-risk/<game_type>` | Monte Carlo bankroll ruin quantiles (`power655`, `mega645`) |
+| `GET /api/fixed-odds` | Exact theoretical & realized returns for Bingo18, Max 3D, and Keno level 10 |
 
 ## What the real data says (as of 2026-10-29)
 
