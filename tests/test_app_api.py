@@ -128,6 +128,27 @@ class AppApiTests(unittest.TestCase):
                 ok_get = self.client.get('/api/backtest-ticket/power655?numbers=1,7,15,28,39,52')
                 self.assertEqual(ok_get.status_code, 200)
 
+    def test_summary_endpoint_reports_draw_counts_and_economics(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            Path(tmpdir, 'power655.json').write_text(
+                json.dumps([
+                    {'id': '00100', 'date': '2026-11-26', 'numbers': [1, 2, 3, 4, 5, 6]},
+                    {'id': '00101', 'date': '2026-11-28', 'numbers': [7, 8, 9, 10, 11, 12]},
+                ]),
+                encoding='utf-8',
+            )
+            Path(tmpdir, 'predictions.json').write_text(json.dumps({'power655': {}}), encoding='utf-8')
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                resp = self.client.get('/api/summary')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['games']['power655']['draws'], 2)
+                self.assertEqual(payload['games']['power655']['latest']['id'], '00101')
+                self.assertEqual(payload['games']['mega645']['draws'], 0)
+                self.assertTrue(payload['artifacts']['predictions'])
+                self.assertFalse(payload['artifacts']['economics'])
+                self.assertIn('break_even_jackpot', payload['economics_min_jackpot']['power655'])
+
 
 if __name__ == '__main__':
     unittest.main()

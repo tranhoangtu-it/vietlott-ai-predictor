@@ -11,10 +11,16 @@ const STRATEGY_LABELS = {
 };
 const SIGNIFICANCE = 0.05;
 const EVALUATED_GAMES = ['power655', 'mega645', 'power535', 'keno']; // GAME_SPECS in model_evaluation.py
+const BACKTEST_SPECS = {
+    power655: { name: 'Power 6/55', pool: 55, drawn: 6, pick: 6 },
+    mega645:  { name: 'Mega 6/45',  pool: 45, drawn: 6, pick: 6 },
+    keno:     { name: 'Keno bậc 10', pool: 80, drawn: 20, pick: 10 },
+};
 
 let economicsData = null;
 
 async function loadInsights() {
+    initTicketBacktester();
     if (!economicsData) economicsData = await fetchJSON(`${DATA_BASE}/economics.json`);
     renderEconomics(economicsData);
     renderEvaluation(EVALUATED_GAMES.includes(currentGame)
@@ -169,4 +175,126 @@ function renderEvaluation(report) {
         `Dữ liệu có ngẫu nhiên không? ${u.p_value < SIGNIFICANCE ? 'Có dấu hiệu tần suất các số không đều' : 'Không có bằng chứng tần suất các số bị lệch'}: chi-square p=${esc(u.p_value.toFixed(3))} (số ra nhiều nhất ${esc(u.hottest.number)}: ${esc(u.hottest.count)} lần, ít nhất ${esc(u.coldest.number)}: ${esc(u.coldest.count)} lần, kỳ vọng ${esc(u.expected_count)}). Số của kỳ trước lặp lại ở kỳ sau: p=${esc(rep.p_value.toFixed(3))}.`,
         `p-value &lt; ${SIGNIFICANCE} mới được coi là khác may rủi. Trang này chạy khoảng 25 kiểm định (7 chiến lược × 4 loại hình), nên trung bình sẽ có ~1 kết quả "đạt" thuần do ngẫu nhiên. Một tín hiệu chỉ đáng tin khi vượt cả nửa sau (holdout) và tiếp tục lặp lại khi có thêm kỳ quay mới.`,
     ].map(t => `<p style="margin-bottom:8px">${t}</p>`).join('');
+}
+
+function erfcApprox(x) {
+    const z = Math.abs(x);
+    const t = 1 / (1 + 0.5 * z);
+    const poly = t * Math.exp(
+        -z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418
+        + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587
+        + t * (-0.82215223 + t * 0.17087277))))))))
+    );
+    return x >= 0 ? poly : 2 - poly;
+}
+
+function initTicketBacktester() {
+    const btnRun = document.getElementById('btnRunBacktest');
+    const btnRand = document.getElementById('btnRandomBacktest');
+    const gameSel = document.getElementById('btGameSelect');
+    const input = document.getElementById('btNumbersInput');
+    if (!btnRun || !btnRand || !gameSel || !input) return;
+
+    if (BACKTEST_SPECS[currentGame] && !input.value.trim()) {
+        gameSel.value = currentGame;
+    }
+    if (btnRun.dataset.bound === '1') return;
+    btnRun.dataset.bound = '1';
+
+    btnRand.addEventListener('click', () => {
+        const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+        const picked = new Set();
+        while (picked.size < spec.pick) {
+            picked.add(Math.floor(Math.random() * spec.pool) + 1);
+        }
+        input.value = [...picked].sort((a, b) => a - b).join(', ');
+    });
+
+    btnRun.addEventListener('click', () => runClientTicketBacktest());
+}
+
+async function runClientTicketBacktest() {
+    const out = document.getElementById('btResult');
+    const gameSel = document.getElementById('btGameSelect');
+    const input = document.getElementById('btNumbersInput');
+    if (!out || !gameSel || !input) return;
+
+    const game = gameSel.value;
+    const spec = BACKTEST_SPECS[game];
+    const parsed = input.value
+        .split(/[\s,;]+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(Number);
+
+    if (!spec || parsed.some(n => !Number.isInteger(n) || n < 1 || n > spec.pool)) {
+        out.innerHTML = `<span style="color:#ef4444">Các số phải là số nguyên trong khoảng 1..${esc(spec?.pool ?? 55)}.</span>`;
+        return;
+    }
+    const ticket = [...new Set(parsed)].sort((a, b) => a - b);
+    if (ticket.length !== spec.pick) {
+        out.innerHTML = `<span style="color:#ef4444">${esc(spec.name)} yêu cầu đúng ${esc(spec.pick)} số khác nhau.</span>`;
+        return;
+    }
+
+    out.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Đang chấm trên dữ liệu lịch sử...</div>';
+    const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+    const draws = (Array.isArray(history) ? history : history?.draws || [])
+        .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+        .filter(d => d.length >= spec.drawn);
+
+    if (!draws.length) {
+        out.innerHTML = '<span style="color:#ef4444">Chưa có dữ liệu lịch sử để kiểm chứng.</span>';
+        return;
+    }
+
+    const ticketSet = new Set(ticket);
+    const prizes = PRIZE_TABLE[game] || {};
+    const dist = {};
+    let totalMatches = 0;
+    let totalWon = 0;
+    let wins = 0;
+    let bestMatch = 0;
+
+    for (const d of draws) {
+        let m = 0;
+        for (const n of d) {
+            if (ticketSet.has(n)) m++;
+        }
+        dist[m] = (dist[m] || 0) + 1;
+        totalMatches += m;
+        if (m > bestMatch) bestMatch = m;
+        const prize = prizes[m] || 0;
+        totalWon += prize;
+        if (prize > 0) wins++;
+    }
+
+    const nDraws = draws.length;
+    const totalSpent = nDraws * 10000;
+    const profit = totalWon - totalSpent;
+    const roi = ((profit / totalSpent) * 100).toFixed(1);
+    const meanMatch = totalMatches / nDraws;
+    const p = spec.drawn / spec.pool;
+    const expectedMean = spec.pick * p;
+    const variance = spec.pick * p * (1 - p) * (spec.pool - spec.pick) / (spec.pool - 1);
+    const zScore = (meanMatch - expectedMean) / Math.sqrt(variance / nDraws);
+    const pValue = erfcApprox(Math.abs(zScore) / Math.SQRT2);
+    const breakdown = Object.keys(dist)
+        .map(Number)
+        .sort((a, b) => b - a)
+        .map(k => `${k} số: ${dist[k]} kỳ`)
+        .join(' · ');
+
+    out.innerHTML = `<div class="history-table"><table><thead><tr>
+        <th>Bộ số</th><th>Số kỳ kiểm chứng</th><th>Tổng chi</th><th>Tổng thưởng</th><th>ROI</th><th>Cao nhất</th><th>TB trúng vs may rủi</th>
+    </tr></thead><tbody><tr>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(ticket.join(' - '))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(nDraws.toLocaleString('vi-VN'))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalSpent))}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(formatBigVND(totalWon))}</td>
+        <td style="font-family:'JetBrains Mono',monospace;color:${profit >= 0 ? '#10b981' : '#ef4444'}">${esc(roi)}%</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(bestMatch)} (${esc(((wins / nDraws) * 100).toFixed(1))}% kỳ có thưởng)</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(meanMatch.toFixed(3))} vs ${esc(expectedMean.toFixed(3))} (z=${esc(zScore.toFixed(2))}, p=${esc(pValue.toFixed(3))})</td>
+    </tr></tbody></table></div>
+    <p style="margin-top:8px;color:var(--text-muted)">Phân bố số trùng: ${esc(breakdown)}</p>`;
 }

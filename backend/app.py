@@ -11,7 +11,7 @@ from datetime import datetime
 # Add parent to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from scraper import collect_all_data, load_data, DATA_DIR
+from scraper import collect_all_data, load_data, DATA_DIR, GAME_CONFIG
 from bankroll_risk import kelly_fraction, simulate_bankroll_ruin
 from fixed_odds_economics import (
     STAKE,
@@ -23,7 +23,7 @@ from fixed_odds_economics import (
 )
 from backtest_scoring import PRIZE_TABLE, count_matches, lookup_prize, summarize
 from model_evaluation import GAME_SPECS, evaluate_game, skill_test
-from ticket_economics import GAMES, TICKET_PRICE, ticket_value
+from ticket_economics import GAMES, TICKET_PRICE, break_even_jackpot, ticket_value
 
 VALID_GAME_TYPES = {'power655', 'mega645', 'max3d'}
 RISK_GAME_TYPES = {'power655', 'mega645'}
@@ -416,6 +416,49 @@ def backtest_ticket(game_type):
         'summary': summarize(prizes, matches),
         'skill_test': skill_test(matches, pool, drawn, pick),
         'match_distribution': distribution,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
+@app.route('/api/summary')
+def get_summary():
+    """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
+    games_summary = {}
+    for game_type, cfg in GAME_CONFIG.items():
+        raw = load_data(f'{game_type}.json')
+        records = raw.get('draws', []) if isinstance(raw, dict) else (raw or [])
+        latest = None
+        if records and isinstance(records[-1], dict):
+            last_row = records[-1]
+            latest = {
+                'id': last_row.get('id'),
+                'date': last_row.get('date'),
+                'numbers': last_row.get('numbers'),
+            }
+        games_summary[game_type] = {
+            'name': cfg['name'],
+            'draws': len(records),
+            'latest': latest,
+        }
+
+    economics_min = {}
+    for game_type in sorted(RISK_GAME_TYPES):
+        jp = float(GAMES[game_type]['min_jackpot'])
+        ev = ticket_value(game_type, jackpot=jp)
+        economics_min[game_type] = {
+            'jackpot_vnd': jp,
+            'expected_value': ev['expected_value'],
+            'return_ratio': ev['return_ratio'],
+            'break_even_jackpot': break_even_jackpot(game_type),
+        }
+
+    return jsonify({
+        'games': games_summary,
+        'artifacts': {
+            'predictions': os.path.exists(os.path.join(DATA_DIR, 'predictions.json')),
+            'economics': os.path.exists(os.path.join(DATA_DIR, 'economics.json')),
+        },
+        'economics_min_jackpot': economics_min,
         'generated_at': datetime.now().isoformat(),
     })
 

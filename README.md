@@ -24,6 +24,7 @@ Machine learning application for analyzing Vietlott lottery patterns using LSTM 
 - Walk-forward evaluation of every strategy (incl. LSTM and Random Forest) on real draws, with z-tests against chance and an out-of-sample check
 - Ticket economics from live vietlott.vn jackpots: expected value per ticket after tax and jackpot sharing, break-even jackpot
 - Bankroll & Kelly-criterion risk modeling: exact optimal Kelly stake fraction and deterministic Monte Carlo bankroll ruin quantiles (`backend/bankroll_risk.py`)
+- Interactive historical ticket backtester in the Insights tab (`frontend/insights-tab.js`) & `GET /api/backtest-ticket/<game_type>` / `GET /api/summary` APIs
 - Static web dashboard, auto-rebuilt twice daily via GitHub Actions
 
 Supported games: Power 6/55, Mega 6/45, Power 5/35, Max 3D, Max 3D+, Keno, Bingo18.
@@ -58,6 +59,7 @@ python -m unittest discover tests
 | `GET /api/fixed-odds` | Exact theoretical & realized returns for Bingo18, Max 3D, and Keno level 10 |
 | `GET /api/evaluation/<game_type>` | Walk-forward strategy comparison & randomness chi-square/repeat diagnostics |
 | `GET`/`POST /api/backtest-ticket/<game_type>` | Score a custom ticket across real draw history with P/L & hypergeometric z-test |
+| `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
 
