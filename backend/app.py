@@ -2427,6 +2427,62 @@ def get_twin_primes(game_type):
     })
 
 
+def _is_harshad(n: int) -> bool:
+    if n <= 0:
+        return False
+    digit_sum = sum(int(ch) for ch in str(n))
+    return n % digit_sum == 0
+
+
+@app.route('/api/harshad/<game_type>')
+def get_harshad(game_type):
+    """Return Harshad-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    harshad_numbers = [n for n in range(1, pool + 1) if _is_harshad(n)]
+
+    stats = _evaluate_pool_subset_odds(pool, drawn, draws, harshad_numbers, 'harshad_count')
+    ball_counts = stats['ball_counts']
+    total_draws = stats['total_draws']
+
+    harshad_balls = [
+        {
+            'number': h_val,
+            'index': idx + 1,
+            'count': ball_counts[h_val],
+            'draw_share_pct': round((ball_counts[h_val] / total_draws) * 100.0, 2),
+        }
+        for idx, h_val in enumerate(harshad_numbers)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'harshad_pool_count': stats['pool_count'],
+        'harshad_numbers': harshad_numbers,
+        'zero_harshad_draws': stats['zero_draws'],
+        'zero_harshad_share_pct': stats['zero_share_pct'],
+        'theoretical_zero_harshad_pct': stats['theoretical_zero_pct'],
+        'mean_harshad_per_draw': stats['mean_per_draw'],
+        'expected_harshad_per_draw': stats['expected_per_draw'],
+        'count_distribution': stats['count_distribution'],
+        'harshad_balls': harshad_balls,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

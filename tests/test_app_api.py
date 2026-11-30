@@ -1139,6 +1139,51 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_twin_prime_draws'], 1)
 
+    def test_harshad_endpoint_computes_exact_hypergeometric_harshad_odds(self):
+        self.assertEqual(self.client.get('/api/harshad/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/harshad/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/harshad/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 10, 12, 18, 21, 24]},
+                    {'draw_id': '002', 'numbers': [11, 13, 14, 15, 16, 17]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/harshad/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['harshad_pool_count'], 21)
+                self.assertEqual(
+                    data['harshad_numbers'],
+                    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 18, 20, 21, 24, 27, 30, 36, 40, 42, 45],
+                )
+                self.assertEqual(data['zero_harshad_draws'], 1)
+                self.assertEqual(data['zero_harshad_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_harshad_pct'], 1.65)
+                self.assertEqual(data['mean_harshad_per_draw'], 3.0)
+                self.assertEqual(data['expected_harshad_per_draw'], 2.8)
+                by_k = {row['harshad_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[6]['observed_draws'], 1)
+                by_h = {row['number']: row for row in data['harshad_balls']}
+                self.assertEqual(by_h[1]['index'], 1)
+                self.assertEqual(by_h[1]['count'], 1)
+                self.assertEqual(by_h[45]['index'], 21)
+                self.assertEqual(by_h[45]['count'], 0)
+
+                lim = self.client.get('/api/harshad/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_harshad_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

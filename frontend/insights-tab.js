@@ -828,6 +828,17 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnHarshadMixBacktest', (pool) => {
+        const set = new Set();
+        for (let n = 1; n <= pool; n++) {
+            const s = String(n).split('').reduce((acc, ch) => acc + Number(ch), 0);
+            if (s > 0 && n % s === 0) {
+                set.add(n);
+            }
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 
