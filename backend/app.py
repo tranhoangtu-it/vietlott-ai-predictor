@@ -2935,6 +2935,99 @@ def get_wheel_coverage(game_type):
     return jsonify(result)
 
 
+def _compute_carryover_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute consecutive-draw repeat frequencies and exact hypergeometric odds."""
+    transitions = max(0, len(draws) - 1)
+    repeat_dist: Counter[int] = Counter()
+    total_repeats = 0
+    at_least_one = 0
+    opportunities: Counter[int] = Counter()
+    repeat_hits: Counter[int] = Counter()
+
+    for prev_draw, cur_draw in zip(draws, draws[1:]):
+        prev_set = set(prev_draw)
+        cur_set = set(cur_draw)
+        overlap = prev_set & cur_set
+        k = len(overlap)
+        repeat_dist[k] += 1
+        total_repeats += k
+        if k >= 1:
+            at_least_one += 1
+        for num in prev_set:
+            opportunities[num] += 1
+        for num in overlap:
+            repeat_hits[num] += 1
+
+    total_combos = math.comb(pool, drawn)
+    count_distribution = []
+    for k in range(drawn + 1):
+        theo_prob = (
+            math.comb(drawn, k) * math.comb(pool - drawn, drawn - k) / total_combos
+            if k <= drawn and (pool - drawn) >= (drawn - k)
+            else 0.0
+        )
+        observed = repeat_dist[k]
+        count_distribution.append({
+            'repeats': k,
+            'draws': observed,
+            'share_pct': round((observed / transitions) * 100.0, 2) if transitions > 0 else 0.0,
+            'theoretical_pct': round(theo_prob * 100.0, 2),
+        })
+
+    theo_zero_pct = count_distribution[0]['theoretical_pct'] if count_distribution else 100.0
+    latest_draw = list(draws[-1])
+    latest_set = set(latest_draw)
+    top_repeat_balls = [
+        {
+            'number': num,
+            'repeat_hits': repeat_hits[num],
+            'opportunities': opp,
+            'repeat_rate_pct': round((repeat_hits[num] / opp) * 100.0, 2),
+            'in_latest_draw': num in latest_set,
+        }
+        for num, opp in sorted(
+            opportunities.items(),
+            key=lambda kv: (-repeat_hits[kv[0]], -(repeat_hits[kv[0]] / kv[1]), kv[0]),
+        )[:15]
+    ]
+
+    return {
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': len(draws),
+        'transitions_analyzed': transitions,
+        'mean_repeat_per_draw': round(total_repeats / transitions, 4) if transitions > 0 else 0.0,
+        'expected_repeat_per_draw': round((drawn * drawn) / pool, 4),
+        'at_least_one_repeat_draws': at_least_one,
+        'at_least_one_repeat_pct': round((at_least_one / transitions) * 100.0, 2) if transitions > 0 else 0.0,
+        'theoretical_at_least_one_pct': round(100.0 - theo_zero_pct, 2),
+        'latest_draw': latest_draw,
+        'count_distribution': count_distribution,
+        'top_repeat_balls': top_repeat_balls,
+    }
+
+
+@app.route('/api/carryover/<game_type>')
+def get_carryover(game_type):
+    """Return consecutive-draw repeat stats vs exact hypergeometric odds (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_carryover_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

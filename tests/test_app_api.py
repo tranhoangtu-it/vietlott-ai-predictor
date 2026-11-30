@@ -1638,6 +1638,67 @@ class AppApiTests(unittest.TestCase):
                 self.assertGreater(bd['covered_subsets'], 40)
                 self.assertEqual(bd['total_cost_vnd'], 40000)
 
+    def test_carryover_endpoint_computes_repeat_odds_and_limits(self):
+        self.assertEqual(self.client.get('/api/carryover/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/carryover/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/carryover/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/carryover/mega645').status_code, 404)
+
+                # Single draw: zero transitions yet, theoretical hypergeometric table still returned
+                Path(tmpdir, 'mega645.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]}]}),
+                    encoding='utf-8',
+                )
+                one = self.client.get('/api/carryover/mega645')
+                self.assertEqual(one.status_code, 200)
+                one_data = one.get_json()
+                self.assertEqual(one_data['transitions_analyzed'], 0)
+                self.assertEqual(one_data['mean_repeat_per_draw'], 0.0)
+                self.assertEqual(one_data['latest_draw'], [1, 2, 3, 4, 5, 6])
+                self.assertAlmostEqual(one_data['expected_repeat_per_draw'], round(36 / 45, 4), places=4)
+                self.assertEqual(one_data['top_repeat_balls'], [])
+
+                # Three draws: 2 transitions -> 2 repeats (1,2), then 1 repeat (2) -> total repeats = 3
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                    {'draw_id': '002', 'numbers': [1, 2, 10, 11, 12, 13]},
+                    {'draw_id': '003', 'numbers': [2, 20, 21, 22, 23, 24]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/carryover/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['transitions_analyzed'], 2)
+                self.assertEqual(data['mean_repeat_per_draw'], 1.5)
+                self.assertEqual(data['at_least_one_repeat_draws'], 2)
+                self.assertEqual(data['at_least_one_repeat_pct'], 100.0)
+                self.assertEqual(data['latest_draw'], [2, 20, 21, 22, 23, 24])
+                self.assertEqual(data['top_repeat_balls'][0]['number'], 2)
+                self.assertEqual(data['top_repeat_balls'][0]['repeat_hits'], 2)
+                self.assertEqual(data['top_repeat_balls'][0]['opportunities'], 2)
+                self.assertEqual(data['top_repeat_balls'][0]['repeat_rate_pct'], 100.0)
+                self.assertTrue(data['top_repeat_balls'][0]['in_latest_draw'])
+                self.assertEqual(sum(row['draws'] for row in data['count_distribution']), 2)
+
+                limited = self.client.get('/api/carryover/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['transitions_analyzed'], 1)
+                self.assertEqual(lim_data['mean_repeat_per_draw'], 1.0)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnCarryoverMixBacktest"', index_html)
+        self.assertIn('btnCarryoverMixBacktest', insights_js)
+        self.assertIn('/api/carryover/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

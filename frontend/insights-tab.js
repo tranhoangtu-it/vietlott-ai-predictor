@@ -1049,6 +1049,53 @@ function initTicketBacktester() {
         });
     }
 
+    const btnCarryover = document.getElementById('btnCarryoverMixBacktest');
+    if (btnCarryover) {
+        btnCarryover.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            let carryBall = null;
+            try {
+                const res = await fetchJSON(`/api/carryover/${encodeURIComponent(game)}?limit=300`);
+                const list = Array.isArray(res?.top_repeat_balls) ? res.top_repeat_balls : [];
+                const preferred = list.filter(item => item?.in_latest_draw && item.number >= 1 && item.number <= spec.pool);
+                const poolList = preferred.length > 0 ? preferred : list.filter(item => item?.number >= 1 && item.number <= spec.pool);
+                if (poolList.length > 0) {
+                    carryBall = poolList[Math.floor(Math.random() * Math.min(5, poolList.length))].number;
+                } else if (Array.isArray(res?.latest_draw) && res.latest_draw.length > 0) {
+                    carryBall = res.latest_draw[Math.floor(Math.random() * res.latest_draw.length)];
+                }
+            } catch (_) {
+                // Static deployment fallback reads local history below.
+            }
+
+            if (carryBall === null) {
+                const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+                const draws = (Array.isArray(history) ? history : history?.draws || [])
+                    .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                    .filter(d => d.length >= spec.drawn);
+                const latest = draws.length > 0 ? draws[draws.length - 1] : [];
+                if (latest.length > 0) {
+                    carryBall = latest[Math.floor(Math.random() * latest.length)];
+                }
+            }
+
+            const selected = new Set();
+            if (Number.isInteger(carryBall) && carryBall >= 1 && carryBall <= spec.pool) {
+                selected.add(carryBall);
+            }
+            const restPool = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (!selected.has(n)) restPool.push(n);
+            }
+            for (const n of sampleFrom(restPool, Math.max(0, spec.pick - selected.size))) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
