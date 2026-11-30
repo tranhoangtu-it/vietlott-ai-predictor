@@ -1049,6 +1049,51 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_triangular_draws'], 1)
 
+    def test_palindromes_endpoint_computes_exact_hypergeometric_palindrome_odds(self):
+        self.assertEqual(self.client.get('/api/palindromes/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/palindromes/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/palindromes/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 11, 22, 12, 13, 14]},
+                    {'draw_id': '002', 'numbers': [10, 12, 13, 14, 15, 16]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/palindromes/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['palindrome_pool_count'], 13)
+                self.assertEqual(
+                    data['palindrome_numbers'],
+                    [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 22, 33, 44],
+                )
+                self.assertEqual(data['zero_palindrome_draws'], 1)
+                self.assertEqual(data['zero_palindrome_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_palindrome_pct'], 11.13)
+                self.assertEqual(data['mean_palindrome_per_draw'], 1.5)
+                self.assertEqual(data['expected_palindrome_per_draw'], 1.7333)
+                by_k = {row['palindrome_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[3]['observed_draws'], 1)
+                by_pal = {row['number']: row for row in data['palindrome_balls']}
+                self.assertEqual(by_pal[11]['index'], 10)
+                self.assertEqual(by_pal[11]['count'], 1)
+                self.assertEqual(by_pal[44]['index'], 13)
+                self.assertEqual(by_pal[44]['count'], 0)
+
+                lim = self.client.get('/api/palindromes/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_palindrome_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

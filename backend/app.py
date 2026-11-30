@@ -2325,6 +2325,55 @@ def get_triangular(game_type):
     })
 
 
+@app.route('/api/palindromes/<game_type>')
+def get_palindromes(game_type):
+    """Return palindromic number counts and exact hypergeometric odds per draw (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    palindromes = [n for n in range(1, pool + 1) if str(n) == str(n)[::-1]]
+
+    stats = _evaluate_pool_subset_odds(pool, drawn, draws, palindromes, 'palindrome_count')
+    ball_counts = stats['ball_counts']
+    total_draws = stats['total_draws']
+
+    palindrome_balls = [
+        {
+            'number': pal_val,
+            'index': idx + 1,
+            'count': ball_counts[pal_val],
+            'draw_share_pct': round((ball_counts[pal_val] / total_draws) * 100.0, 2),
+        }
+        for idx, pal_val in enumerate(palindromes)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'palindrome_pool_count': stats['pool_count'],
+        'palindrome_numbers': palindromes,
+        'zero_palindrome_draws': stats['zero_draws'],
+        'zero_palindrome_share_pct': stats['zero_share_pct'],
+        'theoretical_zero_palindrome_pct': stats['theoretical_zero_pct'],
+        'mean_palindrome_per_draw': stats['mean_per_draw'],
+        'expected_palindrome_per_draw': stats['expected_per_draw'],
+        'count_distribution': stats['count_distribution'],
+        'palindrome_balls': palindrome_balls,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

@@ -800,6 +800,17 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnPalindromeMixBacktest', (pool) => {
+        const set = new Set();
+        for (let n = 1; n <= pool; n++) {
+            const s = String(n);
+            if (s === s.split('').reverse().join('')) {
+                set.add(n);
+            }
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 
