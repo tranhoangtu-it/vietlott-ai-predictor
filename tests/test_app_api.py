@@ -1184,6 +1184,51 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_harshad_draws'], 1)
 
+    def test_semiprimes_endpoint_computes_exact_hypergeometric_semiprime_odds(self):
+        self.assertEqual(self.client.get('/api/semiprimes/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/semiprimes/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/semiprimes/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [4, 6, 9, 10, 14, 15]},
+                    {'draw_id': '002', 'numbers': [1, 2, 3, 5, 7, 11]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/semiprimes/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['semiprime_pool_count'], 15)
+                self.assertEqual(
+                    data['semiprime_numbers'],
+                    [4, 6, 9, 10, 14, 15, 21, 22, 25, 26, 33, 34, 35, 38, 39],
+                )
+                self.assertEqual(data['zero_semiprime_draws'], 1)
+                self.assertEqual(data['zero_semiprime_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_semiprime_pct'], 7.29)
+                self.assertEqual(data['mean_semiprime_per_draw'], 3.0)
+                self.assertEqual(data['expected_semiprime_per_draw'], 2.0)
+                by_k = {row['semiprime_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[6]['observed_draws'], 1)
+                by_sp = {row['number']: row for row in data['semiprime_balls']}
+                self.assertEqual(by_sp[4]['index'], 1)
+                self.assertEqual(by_sp[4]['count'], 1)
+                self.assertEqual(by_sp[39]['index'], 15)
+                self.assertEqual(by_sp[39]['count'], 0)
+
+                lim = self.client.get('/api/semiprimes/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_semiprime_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

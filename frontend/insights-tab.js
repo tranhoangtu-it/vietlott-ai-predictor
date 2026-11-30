@@ -811,17 +811,21 @@ function initTicketBacktester() {
         return set;
     });
 
+    const isPrimeNumber = (val) => {
+        if (val < 2) return false;
+        for (let d = 2; d * d <= val; d++) {
+            if (val % d === 0) return false;
+        }
+        return true;
+    };
+
     wireSubsetMixPreset('btnTwinPrimeMixBacktest', (pool) => {
-        const isPrime = (val) => {
-            if (val < 2) return false;
-            for (let d = 2; d * d <= val; d++) {
-                if (val % d === 0) return false;
-            }
-            return true;
-        };
         const set = new Set();
         for (let n = 3; n <= pool; n++) {
-            if (isPrime(n) && ((n - 2 >= 2 && isPrime(n - 2)) || (n + 2 <= pool && isPrime(n + 2)))) {
+            if (
+                isPrimeNumber(n) &&
+                ((n - 2 >= 2 && isPrimeNumber(n - 2)) || (n + 2 <= pool && isPrimeNumber(n + 2)))
+            ) {
                 set.add(n);
             }
         }
@@ -834,6 +838,21 @@ function initTicketBacktester() {
             const s = String(n).split('').reduce((acc, ch) => acc + Number(ch), 0);
             if (s > 0 && n % s === 0) {
                 set.add(n);
+            }
+        }
+        return set;
+    });
+
+    wireSubsetMixPreset('btnSemiprimeMixBacktest', (pool) => {
+        const set = new Set();
+        for (let n = 4; n <= pool; n++) {
+            for (let d = 2; d * d <= n; d++) {
+                if (n % d === 0) {
+                    if (isPrimeNumber(d) && isPrimeNumber(n / d)) {
+                        set.add(n);
+                    }
+                    break;
+                }
             }
         }
         return set;
