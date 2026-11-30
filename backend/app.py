@@ -2537,6 +2537,15 @@ def _is_perfect_cube(n: int) -> bool:
     return k ** 3 == n
 
 
+def _hexagonal_up_to(pool: int) -> list[int]:
+    out = []
+    k = 1
+    while (h := k * (2 * k - 1)) <= pool:
+        out.append(h)
+        k += 1
+    return out
+
+
 def _serve_pool_subset_odds(game_type: str, key: str, build_subset):
     """Validate query params and emit exact hypergeometric odds JSON for a number subset."""
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
@@ -2632,6 +2641,12 @@ def get_cubes(game_type):
         'cube',
         lambda pool: [n for n in range(1, pool + 1) if _is_perfect_cube(n)],
     )
+
+
+@app.route('/api/hexagonal/<game_type>')
+def get_hexagonal(game_type):
+    """Return hexagonal-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(game_type, 'hexagonal', _hexagonal_up_to)
 
 
 @app.route('/api/summary')
