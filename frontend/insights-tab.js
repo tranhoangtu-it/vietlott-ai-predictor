@@ -893,6 +893,14 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnCubeMixBacktest', (pool) => {
+        const set = new Set();
+        for (let k = 1; k * k * k <= pool; k++) {
+            set.add(k * k * k);
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 

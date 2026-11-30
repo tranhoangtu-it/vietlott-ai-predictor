@@ -1375,6 +1375,58 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_tetrahedral_draws'], 1)
 
+    def test_cubes_endpoint_computes_exact_hypergeometric_cube_odds(self):
+        self.assertEqual(self.client.get('/api/cubes/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/cubes/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/cubes/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 8, 27, 30, 31, 32]},
+                    {'draw_id': '002', 'numbers': [2, 3, 4, 5, 6, 7]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/cubes/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['cube_pool_count'], 3)
+                self.assertEqual(data['cube_numbers'], [1, 8, 27])
+                self.assertEqual(data['zero_cube_draws'], 1)
+                self.assertEqual(data['zero_cube_share_pct'], 50.0)
+                self.assertAlmostEqual(
+                    sum(row['theoretical_pct'] for row in data['count_distribution']),
+                    100.0,
+                    places=1,
+                )
+                by_k = {row['cube_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[3]['observed_draws'], 1)
+                by_c = {row['number']: row for row in data['cube_balls']}
+                self.assertEqual(by_c[1]['index'], 1)
+                self.assertEqual(by_c[1]['count'], 1)
+                self.assertEqual(by_c[27]['index'], 3)
+                self.assertEqual(by_c[27]['count'], 1)
+
+                Path(tmpdir, 'power655.json').write_text(
+                    json.dumps({'draws': [{'draw_id': 'p1', 'numbers': [1, 8, 27, 40, 45, 50]}]}),
+                    encoding='utf-8',
+                )
+                p655 = self.client.get('/api/cubes/power655').get_json()
+                self.assertEqual(p655['cube_pool_count'], 3)
+                self.assertEqual(p655['cube_numbers'], [1, 8, 27])
+
+                lim = self.client.get('/api/cubes/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_cube_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

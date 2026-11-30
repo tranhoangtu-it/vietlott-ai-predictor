@@ -2526,6 +2526,17 @@ def _is_tetrahedral(n: int) -> bool:
     return False
 
 
+def _is_perfect_cube(n: int) -> bool:
+    if n < 1:
+        return False
+    k = max(1, round(n ** (1.0 / 3.0)))
+    while (k + 1) ** 3 <= n:
+        k += 1
+    while k ** 3 > n:
+        k -= 1
+    return k ** 3 == n
+
+
 def _serve_pool_subset_odds(game_type: str, key: str, build_subset):
     """Validate query params and emit exact hypergeometric odds JSON for a number subset."""
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
@@ -2610,6 +2621,16 @@ def get_tetrahedral(game_type):
         game_type,
         'tetrahedral',
         lambda pool: [n for n in range(1, pool + 1) if _is_tetrahedral(n)],
+    )
+
+
+@app.route('/api/cubes/<game_type>')
+def get_cubes(game_type):
+    """Return perfect-cube counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type,
+        'cube',
+        lambda pool: [n for n in range(1, pool + 1) if _is_perfect_cube(n)],
     )
 
 
