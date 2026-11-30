@@ -1323,6 +1323,58 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_pentagonal_draws'], 1)
 
+    def test_tetrahedral_endpoint_computes_exact_hypergeometric_tetrahedral_odds(self):
+        self.assertEqual(self.client.get('/api/tetrahedral/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/tetrahedral/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/tetrahedral/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 4, 10, 20, 35, 42]},
+                    {'draw_id': '002', 'numbers': [2, 3, 5, 6, 7, 8]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/tetrahedral/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['tetrahedral_pool_count'], 5)
+                self.assertEqual(data['tetrahedral_numbers'], [1, 4, 10, 20, 35])
+                self.assertEqual(data['zero_tetrahedral_draws'], 1)
+                self.assertEqual(data['zero_tetrahedral_share_pct'], 50.0)
+                self.assertAlmostEqual(
+                    sum(row['theoretical_pct'] for row in data['count_distribution']),
+                    100.0,
+                    places=1,
+                )
+                by_k = {row['tetrahedral_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[5]['observed_draws'], 1)
+                by_t = {row['number']: row for row in data['tetrahedral_balls']}
+                self.assertEqual(by_t[1]['index'], 1)
+                self.assertEqual(by_t[1]['count'], 1)
+                self.assertEqual(by_t[35]['index'], 5)
+                self.assertEqual(by_t[35]['count'], 1)
+
+                Path(tmpdir, 'power655.json').write_text(
+                    json.dumps({'draws': [{'draw_id': 'p1', 'numbers': [1, 4, 10, 20, 35, 50]}]}),
+                    encoding='utf-8',
+                )
+                p655 = self.client.get('/api/tetrahedral/power655').get_json()
+                self.assertEqual(p655['tetrahedral_pool_count'], 5)
+                self.assertEqual(p655['tetrahedral_numbers'], [1, 4, 10, 20, 35])
+
+                lim = self.client.get('/api/tetrahedral/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_tetrahedral_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
