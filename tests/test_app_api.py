@@ -1699,6 +1699,59 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnCarryoverMixBacktest', insights_js)
         self.assertIn('/api/carryover/', insights_js)
 
+    def test_first_last_endpoint_computes_order_statistics_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/first-last/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/first-last/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/first-last/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/first-last/mega645').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [2, 10, 15, 22, 30, 44]},
+                    {'draw_id': '002', 'numbers': [2, 11, 18, 25, 35, 44]},
+                    {'draw_id': '003', 'numbers': [8, 12, 19, 27, 33, 39]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/first-last/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertAlmostEqual(data['expected_min_ball'], round(46 / 7, 4), places=4)
+                self.assertAlmostEqual(data['expected_max_ball'], round(6 * 46 / 7, 4), places=4)
+                self.assertAlmostEqual(data['mean_min_ball'], round((2 + 2 + 8) / 3, 4), places=4)
+                self.assertAlmostEqual(data['mean_max_ball'], round((44 + 44 + 39) / 3, 4), places=4)
+                self.assertEqual(data['modal_min_ball'], 2)
+                self.assertEqual(data['modal_max_ball'], 44)
+                self.assertEqual(data['low_start_le_5_draws'], 2)
+                self.assertEqual(data['high_end_ge_pool_minus_4_draws'], 2)
+                min_theo_sum = sum(r['theoretical_pct'] for r in data['min_distribution'])
+                max_theo_sum = sum(r['theoretical_pct'] for r in data['max_distribution'])
+                self.assertTrue(99.5 <= min_theo_sum <= 100.5, f'min_theo_sum={min_theo_sum}')
+                self.assertTrue(99.5 <= max_theo_sum <= 100.5, f'max_theo_sum={max_theo_sum}')
+
+                limited = self.client.get('/api/first-last/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['modal_min_ball'], 2)
+
+        power_res = self.client.get('/api/first-last/power655?limit=20')
+        self.assertIn(power_res.status_code, (200, 404))
+        if power_res.status_code == 200:
+            power_data = power_res.get_json()
+            self.assertAlmostEqual(power_data['expected_min_ball'], round(56 / 7, 4), places=4)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnBoundaryOptimalBacktest"', index_html)
+        self.assertIn('btnBoundaryOptimalBacktest', insights_js)
+        self.assertIn('/api/first-last/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

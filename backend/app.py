@@ -3028,6 +3028,108 @@ def get_carryover(game_type):
     return jsonify(payload)
 
 
+def _compute_first_last_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute first/last order-statistic distributions vs exact hypergeometric odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn)
+    min_counts: dict[int, int] = {}
+    max_counts: dict[int, int] = {}
+    low_threshold = min(5, pool - drawn + 1)
+    high_threshold = max(drawn, pool - 4)
+    low_start_draws = 0
+    high_end_draws = 0
+    sum_min = 0
+    sum_max = 0
+
+    for draw in draws:
+        b_min = draw[0]
+        b_max = draw[-1]
+        min_counts[b_min] = min_counts.get(b_min, 0) + 1
+        max_counts[b_max] = max_counts.get(b_max, 0) + 1
+        sum_min += b_min
+        sum_max += b_max
+        if b_min <= low_threshold:
+            low_start_draws += 1
+        if b_max >= high_threshold:
+            high_end_draws += 1
+
+    min_upper = pool - drawn + 1
+    modal_min_ball = max(range(1, min_upper + 1), key=lambda x: (min_counts.get(x, 0), -x))
+    modal_max_ball = max(range(drawn, pool + 1), key=lambda y: (max_counts.get(y, 0), y))
+
+    min_distribution = []
+    for x in range(1, min_upper + 1):
+        emp_count = min_counts.get(x, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round((math.comb(pool - x, drawn - 1) / total_combos) * 100.0, 2)
+        min_distribution.append({
+            'number': x,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    max_distribution = []
+    for y in range(drawn, pool + 1):
+        emp_count = max_counts.get(y, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round((math.comb(y - 1, drawn - 1) / total_combos) * 100.0, 2)
+        max_distribution.append({
+            'number': y,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    theo_none_low = math.comb(pool - low_threshold, drawn) / total_combos if (pool - low_threshold) >= drawn else 0.0
+    theo_none_high = math.comb(high_threshold - 1, drawn) / total_combos if (high_threshold - 1) >= drawn else 0.0
+
+    return {
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': total_draws,
+        'mean_min_ball': round(sum_min / total_draws, 4),
+        'expected_min_ball': round((pool + 1) / (drawn + 1), 4),
+        'mean_max_ball': round(sum_max / total_draws, 4),
+        'expected_max_ball': round((drawn * (pool + 1)) / (drawn + 1), 4),
+        'modal_min_ball': modal_min_ball,
+        'modal_max_ball': modal_max_ball,
+        'low_start_threshold': low_threshold,
+        'low_start_le_5_draws': low_start_draws,
+        'low_start_le_5_pct': round((low_start_draws / total_draws) * 100.0, 2),
+        'theoretical_low_start_le_5_pct': round((1.0 - theo_none_low) * 100.0, 2),
+        'high_end_threshold': high_threshold,
+        'high_end_ge_pool_minus_4_draws': high_end_draws,
+        'high_end_ge_pool_minus_4_pct': round((high_end_draws / total_draws) * 100.0, 2),
+        'theoretical_high_end_ge_pool_minus_4_pct': round((1.0 - theo_none_high) * 100.0, 2),
+        'min_distribution': min_distribution,
+        'max_distribution': max_distribution,
+    }
+
+
+@app.route('/api/first-last/<game_type>')
+def get_first_last(game_type):
+    """Return min/max ball boundary distributions vs exact order-statistic odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_first_last_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

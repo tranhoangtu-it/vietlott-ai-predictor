@@ -92,6 +92,7 @@ python -m unittest discover tests
 | `GET/POST /api/ticket-profile/<game_type>` | Multi-dimensional hypergeometric ticket structural profile & prize-sharing crowding warnings |
 | `GET/POST /api/wheel-coverage/<game_type>` | Greedy abbreviated wheel builder & t-subset coverage evaluator (`?numbers=`, `?guarantee=`, `?max_tickets=`, `?limit=`) |
 | `GET /api/carryover/<game_type>` | Consecutive-draw carryover repeat counts, latest draw & exact hypergeometric repeat odds (`?limit=`) |
+| `GET /api/first-last/<game_type>` | Min/max ball boundary distributions vs exact order-statistic hypergeometric odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

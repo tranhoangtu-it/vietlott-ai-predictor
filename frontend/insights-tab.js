@@ -1096,6 +1096,56 @@ function initTicketBacktester() {
         });
     }
 
+    const btnBoundaryOptimal = document.getElementById('btnBoundaryOptimalBacktest');
+    if (btnBoundaryOptimal) {
+        btnBoundaryOptimal.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            let minBall = Math.max(1, Math.round((spec.pool + 1) / (spec.drawn + 1)));
+            let maxBall = Math.min(spec.pool, Math.round((spec.drawn * (spec.pool + 1)) / (spec.drawn + 1)));
+            try {
+                const res = await fetchJSON(`/api/first-last/${encodeURIComponent(game)}?limit=300`);
+                if (Number.isInteger(res?.modal_min_ball) && res.modal_min_ball >= 1 && res.modal_min_ball <= spec.pool) {
+                    minBall = res.modal_min_ball;
+                }
+                if (Number.isInteger(res?.modal_max_ball) && res.modal_max_ball >= 1 && res.modal_max_ball <= spec.pool && res.modal_max_ball > minBall) {
+                    maxBall = res.modal_max_ball;
+                }
+            } catch (_) {
+                // Static deployment fallback uses theoretical expected boundary balls.
+            }
+
+            if (maxBall <= minBall) {
+                minBall = 1;
+                maxBall = spec.pool;
+            }
+
+            const selected = new Set([minBall, maxBall]);
+            const interiorPool = [];
+            for (let n = minBall + 1; n < maxBall; n++) {
+                interiorPool.push(n);
+            }
+            const needInterior = Math.max(0, spec.pick - selected.size);
+            if (interiorPool.length >= needInterior && needInterior > 0) {
+                for (let idx = 1; idx <= needInterior; idx++) {
+                    const pos = Math.min(
+                        interiorPool.length - 1,
+                        Math.floor((idx * interiorPool.length) / (needInterior + 1)),
+                    );
+                    selected.add(interiorPool[pos]);
+                }
+            }
+            for (let n = minBall + 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
