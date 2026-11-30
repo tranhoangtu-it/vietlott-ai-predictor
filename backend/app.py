@@ -3474,6 +3474,140 @@ def get_span(game_type):
     return jsonify(payload)
 
 
+def _compute_median_ball_stats(
+    pool: int,
+    drawn: int,
+    draws: list[list[int]],
+    slot: int | None = None,
+) -> dict:
+    """Compute order-statistic middle/slot ball distribution & exact combinatorial odds."""
+    j = slot if slot is not None else (drawn + 1) // 2
+    min_possible = j
+    max_possible = pool - drawn + j
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn)
+    expected_ball = round((j * (pool + 1)) / (drawn + 1), 4) if drawn >= 1 else 0.0
+
+    if total_draws == 0:
+        return {
+            'slot': j,
+            'total_draws': 0,
+            'pool_size': pool,
+            'numbers_drawn': drawn,
+            'min_possible_ball': min_possible,
+            'max_possible_ball': max_possible,
+            'mean_ball': 0.0,
+            'expected_ball': expected_ball,
+            'median_ball': 0.0,
+            'mode_ball': 0,
+            'balanced_band': [min_possible, max_possible],
+            'balanced_draws': 0,
+            'balanced_pct': 0.0,
+            'theoretical_balanced_pct': 0.0,
+            'recent_10_avg_ball': 0.0,
+            'latest_draw': [],
+            'latest_ball': 0,
+            'distribution': [],
+        }
+
+    vals: list[int] = []
+    ball_counts: dict[int, int] = {}
+    for draw in draws:
+        val = draw[j - 1]
+        vals.append(val)
+        ball_counts[val] = ball_counts.get(val, 0) + 1
+
+    sorted_vals = sorted(vals)
+    mid = total_draws // 2
+    median_ball = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_ball = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (ball_counts.get(v, 0), -v),
+    )
+
+    theo_probs: dict[int, float] = {}
+    for v in range(min_possible, max_possible + 1):
+        exact_count = math.comb(v - 1, j - 1) * math.comb(pool - v, drawn - j)
+        theo_probs[v] = exact_count / total_combos if total_combos > 0 else 0.0
+
+    half_width = max(2, round(pool * 0.12))
+    band_low = max(min_possible, round(expected_ball) - half_width)
+    band_high = min(max_possible, max(band_low + 1, round(expected_ball) + half_width))
+    balanced_draws = sum(1 for v in vals if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = vals[-10:]
+
+    distribution = []
+    for v in range(min_possible, max_possible + 1):
+        emp_count = ball_counts.get(v, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[v] * 100.0, 2)
+        distribution.append({
+            'ball': v,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'slot': j,
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_ball': min_possible,
+        'max_possible_ball': max_possible,
+        'mean_ball': round(sum(vals) / total_draws, 4),
+        'expected_ball': expected_ball,
+        'median_ball': median_ball,
+        'mode_ball': mode_ball,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_ball': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_ball': vals[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/median-ball/<game_type>')
+def get_median_ball(game_type):
+    """Return order-statistic middle/slot ball distribution vs exact combinatorial odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    spec = GAME_SPECS[game_type]
+    raw_slot = request.args.get('slot')
+    slot: int | None = None
+    if raw_slot is not None and raw_slot != '':
+        try:
+            slot = int(raw_slot)
+        except ValueError:
+            return jsonify({'error': 'slot must be an integer'}), 400
+        if slot < 1 or slot > spec['drawn']:
+            return jsonify({'error': f"slot must be between 1 and {spec['drawn']}"}), 400
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_median_ball_stats(pool, drawn, draws, slot=slot)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

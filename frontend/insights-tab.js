@@ -1286,6 +1286,66 @@ function initTicketBacktester() {
         });
     }
 
+    const btnMedianAnchor = document.getElementById('btnMedianAnchorBacktest');
+    if (btnMedianAnchor) {
+        btnMedianAnchor.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const slot = Math.max(1, Math.floor((spec.pick + 1) / 2));
+            const minBall = slot;
+            const maxBall = spec.pool - spec.pick + slot;
+            let anchor = Math.max(
+                minBall,
+                Math.min(maxBall, Math.round((slot * (spec.pool + 1)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/median-ball/${encodeURIComponent(game)}?limit=500&slot=${slot}`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minBall && mid <= maxBall) {
+                            anchor = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_ball)) {
+                        const rounded = Math.round(Number(res.expected_ball));
+                        if (rounded >= minBall && rounded <= maxBall) {
+                            anchor = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact order-statistic expectation.
+            }
+
+            const lowerCount = slot - 1;
+            const upperCount = spec.pick - slot;
+            const selected = new Set([anchor]);
+            for (let i = 1; i <= lowerCount; i++) {
+                const candidate = Math.round((anchor * i) / (lowerCount + 1));
+                if (candidate >= 1 && candidate < anchor) {
+                    selected.add(candidate);
+                }
+            }
+            for (let n = anchor - 1; n >= 1 && selected.size < lowerCount + 1; n--) {
+                selected.add(n);
+            }
+            for (let i = 1; i <= upperCount; i++) {
+                const candidate = Math.round(anchor + ((spec.pool - anchor + 1) * i) / (upperCount + 1));
+                if (candidate > anchor && candidate <= spec.pool) {
+                    selected.add(candidate);
+                }
+            }
+            for (let n = anchor + 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());

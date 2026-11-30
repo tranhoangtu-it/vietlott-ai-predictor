@@ -1942,6 +1942,79 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnSpanBalancedBacktest', insights_js)
         self.assertIn('/api/span/', insights_js)
 
+    def test_median_ball_endpoint_computes_exact_order_statistic_odds_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/median-ball/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/median-ball/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/median-ball/mega645?limit=5001').status_code, 400)
+        self.assertEqual(self.client.get('/api/median-ball/mega645?slot=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/median-ball/mega645?slot=7').status_code, 400)
+        self.assertEqual(self.client.get('/api/median-ball/mega645?slot=abc').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/median-ball/mega645').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [5, 10, 18, 25, 32, 40]},
+                    {'draw_id': '002', 'numbers': [2, 8, 22, 27, 35, 42]},
+                    {'draw_id': '003', 'numbers': [4, 12, 22, 30, 38, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/median-ball/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['slot'], 3)
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_ball'], 3)
+                self.assertEqual(data['max_possible_ball'], 42)
+                self.assertAlmostEqual(data['expected_ball'], round(3 * 46 / 7, 4), places=4)
+                self.assertAlmostEqual(data['mean_ball'], round((18 + 22 + 22) / 3, 4), places=4)
+                self.assertEqual(data['median_ball'], 22.0)
+                self.assertEqual(data['mode_ball'], 22)
+                self.assertEqual(data['latest_ball'], 22)
+                self.assertEqual(data['latest_draw'], [4, 12, 22, 30, 38, 44])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                row22 = next(r for r in data['distribution'] if r['ball'] == 22)
+                self.assertEqual(row22['draws'], 2)
+
+                slot4 = self.client.get('/api/median-ball/mega645?slot=4')
+                self.assertEqual(slot4.status_code, 200)
+                s4 = slot4.get_json()
+                self.assertEqual(s4['slot'], 4)
+                self.assertEqual(s4['min_possible_ball'], 4)
+                self.assertEqual(s4['max_possible_ball'], 43)
+                self.assertAlmostEqual(s4['expected_ball'], round(4 * 46 / 7, 4), places=4)
+                self.assertEqual(s4['median_ball'], 27.0)
+                self.assertEqual(s4['latest_ball'], 30)
+
+                limited = self.client.get('/api/median-ball/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_ball'], 22.0)
+
+        for game, expected_slot, expected_mean in [('power655', 3, 24.0), ('keno', 10, round(10 * 81 / 21, 4))]:
+            live_res = self.client.get(f'/api/median-ball/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['slot'], expected_slot)
+                self.assertAlmostEqual(live_data['expected_ball'], expected_mean, places=4)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMedianAnchorBacktest"', index_html)
+        self.assertIn('btnMedianAnchorBacktest', insights_js)
+        self.assertIn('/api/median-ball/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -96,6 +96,7 @@ python -m unittest discover tests
 | `GET /api/max-gap/<game_type>` | Maximum adjacent gap distribution, balanced band & exact inclusion-exclusion odds (`?limit=`) |
 | `GET /api/min-gap/<game_type>` | Minimum adjacent gap distribution, non-consecutive spacing & exact combinatorial tail odds (`?limit=`) |
 | `GET /api/span/<game_type>` | Ticket range/span (`max - min`) distribution, balanced band & exact order-statistic odds (`?limit=`) |
+| `GET /api/median-ball/<game_type>` | Order-statistic middle/slot ball distribution, central band & exact hypergeometric odds (`?slot=`, `?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
