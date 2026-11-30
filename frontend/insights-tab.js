@@ -877,6 +877,14 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnPentagonalMixBacktest', (pool) => {
+        const set = new Set();
+        for (let k = 1; (k * (3 * k - 1)) / 2 <= pool; k++) {
+            set.add((k * (3 * k - 1)) / 2);
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 

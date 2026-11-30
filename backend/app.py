@@ -2507,6 +2507,14 @@ def _is_abundant(n: int) -> bool:
     return divisor_sum > n
 
 
+def _is_pentagonal(n: int) -> bool:
+    if n < 1:
+        return False
+    disc = 24 * n + 1
+    root = math.isqrt(disc)
+    return root * root == disc and (root + 1) % 6 == 0
+
+
 def _serve_pool_subset_odds(game_type: str, key: str, build_subset):
     """Validate query params and emit exact hypergeometric odds JSON for a number subset."""
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
@@ -2571,6 +2579,16 @@ def get_abundant(game_type):
         game_type,
         'abundant',
         lambda pool: [n for n in range(12, pool + 1) if _is_abundant(n)],
+    )
+
+
+@app.route('/api/pentagonal/<game_type>')
+def get_pentagonal(game_type):
+    """Return pentagonal-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type,
+        'pentagonal',
+        lambda pool: [n for n in range(1, pool + 1) if _is_pentagonal(n)],
     )
 
 

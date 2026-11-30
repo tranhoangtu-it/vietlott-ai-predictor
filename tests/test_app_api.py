@@ -1271,6 +1271,58 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_abundant_draws'], 1)
 
+    def test_pentagonal_endpoint_computes_exact_hypergeometric_pentagonal_odds(self):
+        self.assertEqual(self.client.get('/api/pentagonal/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/pentagonal/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/pentagonal/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 5, 12, 22, 35, 40]},
+                    {'draw_id': '002', 'numbers': [2, 3, 4, 6, 7, 8]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/pentagonal/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['pentagonal_pool_count'], 5)
+                self.assertEqual(data['pentagonal_numbers'], [1, 5, 12, 22, 35])
+                self.assertEqual(data['zero_pentagonal_draws'], 1)
+                self.assertEqual(data['zero_pentagonal_share_pct'], 50.0)
+                self.assertAlmostEqual(
+                    sum(row['theoretical_pct'] for row in data['count_distribution']),
+                    100.0,
+                    places=1,
+                )
+                by_k = {row['pentagonal_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[5]['observed_draws'], 1)
+                by_p = {row['number']: row for row in data['pentagonal_balls']}
+                self.assertEqual(by_p[1]['index'], 1)
+                self.assertEqual(by_p[1]['count'], 1)
+                self.assertEqual(by_p[35]['index'], 5)
+                self.assertEqual(by_p[35]['count'], 1)
+
+                Path(tmpdir, 'power655.json').write_text(
+                    json.dumps({'draws': [{'draw_id': 'p1', 'numbers': [1, 5, 12, 22, 35, 51]}]}),
+                    encoding='utf-8',
+                )
+                p655 = self.client.get('/api/pentagonal/power655').get_json()
+                self.assertEqual(p655['pentagonal_pool_count'], 6)
+                self.assertEqual(p655['pentagonal_numbers'], [1, 5, 12, 22, 35, 51])
+
+                lim = self.client.get('/api/pentagonal/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_pentagonal_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

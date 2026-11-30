@@ -83,6 +83,7 @@ python -m unittest discover tests
 | `GET /api/harshad/<game_type>` | Harshad-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/semiprimes/<game_type>` | Semiprime ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/abundant/<game_type>` | Abundant-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
+| `GET /api/pentagonal/<game_type>` | Pentagonal-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
