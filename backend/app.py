@@ -2272,6 +2272,59 @@ def get_fibonacci(game_type):
     })
 
 
+@app.route('/api/triangular/<game_type>')
+def get_triangular(game_type):
+    """Return triangular number counts and exact hypergeometric odds per draw (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    triangular_numbers = []
+    k = 1
+    while (tri := (k * (k + 1)) // 2) <= pool:
+        triangular_numbers.append(tri)
+        k += 1
+
+    stats = _evaluate_pool_subset_odds(pool, drawn, draws, triangular_numbers, 'triangular_count')
+    ball_counts = stats['ball_counts']
+    total_draws = stats['total_draws']
+
+    triangular_balls = [
+        {
+            'number': tri_val,
+            'index': idx + 1,
+            'count': ball_counts[tri_val],
+            'draw_share_pct': round((ball_counts[tri_val] / total_draws) * 100.0, 2),
+        }
+        for idx, tri_val in enumerate(triangular_numbers)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'triangular_pool_count': stats['pool_count'],
+        'triangular_numbers': triangular_numbers,
+        'zero_triangular_draws': stats['zero_draws'],
+        'zero_triangular_share_pct': stats['zero_share_pct'],
+        'theoretical_zero_triangular_pct': stats['theoretical_zero_pct'],
+        'mean_triangular_per_draw': stats['mean_per_draw'],
+        'expected_triangular_per_draw': stats['expected_per_draw'],
+        'count_distribution': stats['count_distribution'],
+        'triangular_balls': triangular_balls,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
