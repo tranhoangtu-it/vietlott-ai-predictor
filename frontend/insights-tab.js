@@ -752,25 +752,45 @@ function initTicketBacktester() {
         });
     }
 
-    const btnSquareMix = document.getElementById('btnSquareMixBacktest');
-    if (btnSquareMix) {
-        btnSquareMix.addEventListener('click', async () => {
+    const wireSubsetMixPreset = (btnId, buildSet) => {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.addEventListener('click', async () => {
             const game = gameSel.value;
             const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
-            const squares = [];
-            const nonSquares = [];
+            const targetSet = buildSet(spec.pool);
+            const preferred = [];
+            const others = [];
             for (let n = 1; n <= spec.pool; n++) {
-                const r = Math.floor(Math.sqrt(n));
-                if (r * r === n) squares.push(n);
-                else nonSquares.push(n);
+                if (targetSet.has(n)) preferred.push(n);
+                else others.push(n);
             }
-            const chosenSquares = sampleFrom(squares, Math.min(2, squares.length, spec.pick));
-            const chosenRest = sampleFrom(nonSquares, Math.max(0, spec.pick - chosenSquares.length));
-            const full = [...chosenSquares, ...chosenRest].slice(0, spec.pick).sort((a, b) => a - b);
+            const chosenPreferred = sampleFrom(preferred, Math.min(2, preferred.length, spec.pick));
+            const chosenRest = sampleFrom(others, Math.max(0, spec.pick - chosenPreferred.length));
+            const full = [...chosenPreferred, ...chosenRest].slice(0, spec.pick).sort((a, b) => a - b);
             input.value = full.join(', ');
             await runClientTicketBacktest();
         });
-    }
+    };
+
+    wireSubsetMixPreset('btnSquareMixBacktest', (pool) => {
+        const set = new Set();
+        for (let r = 1; r * r <= pool; r++) set.add(r * r);
+        return set;
+    });
+
+    wireSubsetMixPreset('btnFibonacciMixBacktest', (pool) => {
+        const set = new Set();
+        let a = 1;
+        let b = 2;
+        while (a <= pool) {
+            set.add(a);
+            const next = a + b;
+            a = b;
+            b = next;
+        }
+        return set;
+    });
 
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }

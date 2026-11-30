@@ -965,6 +965,48 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_square_draws'], 1)
 
+    def test_fibonacci_endpoint_computes_exact_hypergeometric_fibonacci_odds(self):
+        self.assertEqual(self.client.get('/api/fibonacci/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/fibonacci/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/fibonacci/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 4, 6, 7]},
+                    {'draw_id': '002', 'numbers': [4, 6, 7, 9, 10, 11]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/fibonacci/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['fibonacci_pool_count'], 8)
+                self.assertEqual(data['fibonacci_numbers'], [1, 2, 3, 5, 8, 13, 21, 34])
+                self.assertEqual(data['zero_fibonacci_draws'], 1)
+                self.assertEqual(data['zero_fibonacci_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_fibonacci_pct'], 28.54)
+                self.assertEqual(data['mean_fibonacci_per_draw'], 1.5)
+                self.assertEqual(data['expected_fibonacci_per_draw'], 1.0667)
+                by_k = {row['fibonacci_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[3]['observed_draws'], 1)
+                by_fib = {row['number']: row for row in data['fibonacci_balls']}
+                self.assertEqual(by_fib[1]['rank'], 1)
+                self.assertEqual(by_fib[1]['count'], 1)
+                self.assertEqual(by_fib[34]['rank'], 8)
+                self.assertEqual(by_fib[34]['count'], 0)
+
+                lim = self.client.get('/api/fibonacci/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_fibonacci_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

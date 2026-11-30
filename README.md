@@ -76,6 +76,7 @@ python -m unittest discover tests
 | `GET /api/triplets/<game_type>` | Top co-occurring 3-number triplets, draw share, and hypergeometric lift (`?top=`, `?limit=`) |
 | `GET /api/digital-roots/<game_type>` | Digital-root (mod-9) ball & draw-sum shares plus exact distinct-root odds (`?limit=`) |
 | `GET /api/squares/<game_type>` | Perfect-square ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
+| `GET /api/fibonacci/<game_type>` | Fibonacci ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
