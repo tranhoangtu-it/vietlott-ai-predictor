@@ -3130,6 +3130,116 @@ def get_first_last(game_type):
     return jsonify(payload)
 
 
+def _compute_max_gap_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute per-draw maximum adjacent gap statistics vs exact inclusion-exclusion odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn)
+    interior_gaps = max(0, drawn - 1)
+    max_possible = max(1, pool - drawn + 1)
+
+    max_gaps: list[int] = []
+    gap_counts: dict[int, int] = {}
+    for draw in draws:
+        if len(draw) < 2:
+            gap = 0
+        else:
+            gap = max(b - a for a, b in zip(draw, draw[1:]))
+        max_gaps.append(gap)
+        gap_counts[gap] = gap_counts.get(gap, 0) + 1
+
+    def count_max_gap_le(g: int) -> int:
+        if g < 1:
+            return 0
+        if g >= max_possible:
+            return total_combos
+        total = 0
+        for j in range(interior_gaps + 1):
+            rem = pool - j * g
+            if rem < drawn:
+                break
+            term = math.comb(interior_gaps, j) * math.comb(rem, drawn)
+            total += term if j % 2 == 0 else -term
+        return total
+
+    sorted_gaps = sorted(max_gaps)
+    mid = total_draws // 2
+    median_gap = (
+        float(sorted_gaps[mid])
+        if total_draws % 2 == 1
+        else round((sorted_gaps[mid - 1] + sorted_gaps[mid]) / 2.0, 2)
+    )
+    mode_gap = max(range(1, max_possible + 1), key=lambda g: (gap_counts.get(g, 0), -g))
+
+    expected_max_gap = 0.0
+    prev_cum = 0
+    theo_probs: dict[int, float] = {}
+    for g in range(1, max_possible + 1):
+        cum = count_max_gap_le(g)
+        prob = (cum - prev_cum) / total_combos if total_combos > 0 else 0.0
+        prev_cum = cum
+        theo_probs[g] = prob
+        expected_max_gap += g * prob
+
+    band_low = max(2, round(expected_max_gap * 0.6))
+    band_high = min(max_possible, max(band_low + 1, round(expected_max_gap * 1.3)))
+    balanced_draws = sum(1 for g in max_gaps if band_low <= g <= band_high)
+    theo_balanced = sum(theo_probs.get(g, 0.0) for g in range(band_low, band_high + 1))
+    recent = max_gaps[-10:]
+
+    distribution = []
+    for g in range(1, max_possible + 1):
+        emp_count = gap_counts.get(g, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[g] * 100.0, 2)
+        distribution.append({
+            'gap': g,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'pool': pool,
+        'drawn': drawn,
+        'total_draws': total_draws,
+        'max_possible_gap': max_possible,
+        'mean_max_gap': round(sum(max_gaps) / total_draws, 4),
+        'expected_max_gap': round(expected_max_gap, 4),
+        'median_max_gap': median_gap,
+        'mode_max_gap': mode_gap,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_max_gap': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_max_gap': max_gaps[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/max-gap/<game_type>')
+def get_max_gap(game_type):
+    """Return maximum adjacent gap distribution vs exact inclusion-exclusion odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_max_gap_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

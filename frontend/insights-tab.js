@@ -1146,6 +1146,47 @@ function initTicketBacktester() {
         });
     }
 
+    const btnMaxGapBalanced = document.getElementById('btnMaxGapBalancedBacktest');
+    if (btnMaxGapBalanced) {
+        btnMaxGapBalanced.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const maxPossible = Math.max(2, spec.pool - spec.pick + 1);
+            let targetGap = Math.max(3, Math.min(maxPossible, Math.round(spec.pool / (spec.pick + 1)) + 4));
+            try {
+                const res = await fetchJSON(`/api/max-gap/${encodeURIComponent(game)}?limit=300`);
+                if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= 2 && mid <= maxPossible) {
+                        targetGap = mid;
+                    }
+                } else if (Number.isInteger(res?.mode_max_gap) && res.mode_max_gap >= 2 && res.mode_max_gap <= maxPossible) {
+                    targetGap = res.mode_max_gap;
+                }
+            } catch (_) {
+                // Static deployment fallback uses heuristic central max gap.
+            }
+
+            const smallStep = Math.max(1, Math.min(targetGap - 1, Math.floor((spec.pool - targetGap - 2) / Math.max(1, spec.pick - 2))));
+            const span = targetGap + smallStep * Math.max(0, spec.pick - 2);
+            let cur = Math.max(1, Math.min(spec.pool - span, Math.floor((spec.pool - span) / 2) + 1));
+            const picked = [cur];
+            const gapPos = Math.floor((spec.pick - 1) / 2);
+            for (let i = 0; i < spec.pick - 1; i++) {
+                cur += i === gapPos ? targetGap : smallStep;
+                if (cur <= spec.pool && !picked.includes(cur)) {
+                    picked.push(cur);
+                }
+            }
+            const selected = new Set(picked);
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());

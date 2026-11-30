@@ -1752,6 +1752,60 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnBoundaryOptimalBacktest', insights_js)
         self.assertIn('/api/first-last/', insights_js)
 
+    def test_max_gap_endpoint_computes_exact_gap_odds_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/max-gap/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/max-gap/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/max-gap/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/max-gap/mega645').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 3, 5, 7, 9, 19]},
+                    {'draw_id': '002', 'numbers': [2, 12, 14, 16, 18, 20]},
+                    {'draw_id': '003', 'numbers': [5, 11, 17, 23, 29, 35]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/max-gap/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['max_possible_gap'], 40)
+                self.assertAlmostEqual(data['mean_max_gap'], round((10 + 10 + 6) / 3, 4), places=4)
+                self.assertEqual(data['median_max_gap'], 10.0)
+                self.assertEqual(data['mode_max_gap'], 10)
+                self.assertEqual(data['latest_max_gap'], 6)
+                self.assertEqual(data['latest_draw'], [5, 11, 17, 23, 29, 35])
+                self.assertAlmostEqual(data['recent_10_avg_max_gap'], round((10 + 10 + 6) / 3, 4), places=4)
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                gap10_row = next(r for r in data['distribution'] if r['gap'] == 10)
+                self.assertEqual(gap10_row['draws'], 2)
+
+                limited = self.client.get('/api/max-gap/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_max_gap'], 8.0)
+
+        power_res = self.client.get('/api/max-gap/power655?limit=20')
+        self.assertIn(power_res.status_code, (200, 404))
+        if power_res.status_code == 200:
+            power_data = power_res.get_json()
+            self.assertEqual(power_data['max_possible_gap'], 50)
+            p_sum = sum(r['theoretical_pct'] for r in power_data['distribution'])
+            self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMaxGapBalancedBacktest"', index_html)
+        self.assertIn('btnMaxGapBalancedBacktest', insights_js)
+        self.assertIn('/api/max-gap/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
