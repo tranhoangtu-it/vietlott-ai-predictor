@@ -2668,6 +2668,130 @@ def get_octagonal(game_type):
     )
 
 
+def _hypergeo_subset_prob_pct(pool: int, subset_count: int, pick: int, matches: int) -> float:
+    """Return exact hypergeometric probability (%) of drawing `matches` items from a subset."""
+    if matches < 0 or matches > subset_count or (pick - matches) < 0 or (pick - matches) > (pool - subset_count):
+        return 0.0
+    total = math.comb(pool, pick)
+    if total == 0:
+        return 0.0
+    return round((math.comb(subset_count, matches) * math.comb(pool - subset_count, pick - matches) / total) * 100.0, 2)
+
+
+def _compute_ticket_structural_profile(
+    pool: int, pick: int, ticket: list[int], draws: list[list[int]] | None = None
+) -> dict:
+    """Compute hypergeometric structural metrics and crowding-risk warnings for a ticket (stdlib only)."""
+    ticket_sum = sum(ticket)
+    expected_sum = round(pick * (pool + 1) / 2.0, 2)
+    sum_std_dev = round(math.sqrt(pick * (pool - pick) * (pool + 1) / 12.0), 2)
+    sum_z_score = round((ticket_sum - expected_sum) / sum_std_dev, 3) if sum_std_dev > 0 else 0.0
+
+    odd_in_pool = (pool + 1) // 2
+    odd_count = sum(1 for n in ticket if n % 2 == 1)
+    even_count = pick - odd_count
+    odd_exact_prob_pct = _hypergeo_subset_prob_pct(pool, odd_in_pool, pick, odd_count)
+
+    midpoint = pool // 2
+    high_in_pool = pool - midpoint
+    high_count = sum(1 for n in ticket if n > midpoint)
+    low_count = pick - high_count
+    high_exact_prob_pct = _hypergeo_subset_prob_pct(pool, high_in_pool, pick, high_count)
+
+    primes_in_pool = sum(1 for n in range(2, pool + 1) if _is_prime(n))
+    primes_in_ticket = [n for n in ticket if _is_prime(n)]
+    prime_count = len(primes_in_ticket)
+    prime_exact_prob_pct = _hypergeo_subset_prob_pct(pool, primes_in_pool, pick, prime_count)
+
+    diffs = [b - a for a, b in zip(ticket, ticket[1:])]
+    consecutive_pairs = sum(1 for d in diffs if d == 1)
+    is_arithmetic_progression = pick >= 3 and len(set(diffs)) == 1
+    distinct_decades = len({(n - 1) // 10 for n in ticket})
+    distinct_last_digits = len({n % 10 for n in ticket})
+    birthday_balls_count = sum(1 for n in ticket if n <= 31)
+
+    crowding_warnings: list[str] = []
+    if is_arithmetic_progression:
+        crowding_warnings.append(f'Day cap so cong cach deu (step={diffs[0]}), de trung nhieu nguoi choi.')
+    if birthday_balls_count == pick and pool >= 45:
+        crowding_warnings.append('Toan bo so <= 31 (nhom ngay sinh), tang nguy co chia giai neu trung.')
+    if consecutive_pairs >= 2:
+        crowding_warnings.append(f'Co {consecutive_pairs} cap so lien tiep trong cung ve.')
+    if odd_count in (0, pick):
+        crowding_warnings.append('Toan bo la so le hoac toan so chan (xac suat thap hon nhom can bang).')
+    if high_count in (0, pick):
+        crowding_warnings.append(f'Toan bo nam trong nua {"tren" if high_count == pick else "duoi"} (nguong {midpoint}).')
+    if distinct_decades == 1:
+        crowding_warnings.append('Tat ca cac so don vao cung mot nhom chuc.')
+
+    if is_arithmetic_progression or (birthday_balls_count == pick and pool >= 45) or consecutive_pairs >= 3:
+        crowding_risk = 'high'
+    elif odd_count in (0, pick) or high_count in (0, pick) or distinct_decades == 1 or consecutive_pairs == 2:
+        crowding_risk = 'medium'
+    else:
+        crowding_risk = 'low'
+
+    valid_draws = draws or []
+    sum_percentile = (
+        round((sum(1 for d in valid_draws if sum(d) <= ticket_sum) / len(valid_draws)) * 100.0, 2)
+        if valid_draws
+        else None
+    )
+
+    return {
+        'pool': pool,
+        'pick': pick,
+        'ticket': ticket,
+        'historical_draws': len(valid_draws),
+        'sum': ticket_sum,
+        'expected_sum': expected_sum,
+        'sum_std_dev': sum_std_dev,
+        'sum_z_score': sum_z_score,
+        'sum_historical_percentile': sum_percentile,
+        'spread': ticket[-1] - ticket[0],
+        'min_ball': ticket[0],
+        'max_ball': ticket[-1],
+        'odd_count': odd_count,
+        'even_count': even_count,
+        'odd_exact_prob_pct': odd_exact_prob_pct,
+        'high_midpoint': midpoint,
+        'high_count': high_count,
+        'low_count': low_count,
+        'high_exact_prob_pct': high_exact_prob_pct,
+        'prime_count': prime_count,
+        'primes_in_ticket': primes_in_ticket,
+        'prime_exact_prob_pct': prime_exact_prob_pct,
+        'consecutive_pairs': consecutive_pairs,
+        'is_arithmetic_progression': is_arithmetic_progression,
+        'distinct_decades': distinct_decades,
+        'distinct_last_digits': distinct_last_digits,
+        'birthday_balls_count': birthday_balls_count,
+        'crowding_risk': crowding_risk,
+        'crowding_warnings': crowding_warnings,
+    }
+
+
+@app.route('/api/ticket-profile/<game_type>', methods=['GET', 'POST'])
+def get_ticket_profile(game_type):
+    """Return hypergeometric structural profile and prize-sharing crowding assessment for a ticket (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    ticket, ticket_err = _parse_ticket_numbers(game_type)
+    if ticket_err is not None:
+        return ticket_err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    spec = GAME_SPECS[game_type]
+    _, _, draws = _load_valid_sorted_draws(game_type, limit)
+    profile = _compute_ticket_structural_profile(spec['pool'], spec['pick'], ticket, draws)
+    profile['game_type'] = game_type
+    return jsonify(profile)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

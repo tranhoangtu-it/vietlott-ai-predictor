@@ -188,6 +188,110 @@ function erfcApprox(x) {
     return x >= 0 ? poly : 2 - poly;
 }
 
+function isPrimeNum(val) {
+    if (val < 2) return false;
+    for (let d = 2; d * d <= val; d++) {
+        if (val % d === 0) return false;
+    }
+    return true;
+}
+
+function parseBacktestTicketInput(game, rawText) {
+    const spec = BACKTEST_SPECS[game];
+    const parsed = String(rawText || '')
+        .split(/[\s,;]+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(Number);
+    if (!spec || parsed.some(n => !Number.isInteger(n) || n < 1 || n > spec.pool)) {
+        return { error: `Các số phải là số nguyên trong khoảng 1..${spec?.pool ?? 55}.` };
+    }
+    const ticket = [...new Set(parsed)].sort((a, b) => a - b);
+    if (ticket.length !== spec.pick) {
+        return { error: `${spec.name} yêu cầu đúng ${spec.pick} số khác nhau.` };
+    }
+    return { spec, ticket };
+}
+
+function computeClientTicketProfile(pool, pick, ticket) {
+    const sum = ticket.reduce((acc, n) => acc + n, 0);
+    const expectedSum = Number((pick * (pool + 1) / 2).toFixed(2));
+    const sumStdDev = Number(Math.sqrt((pick * (pool - pick) * (pool + 1)) / 12).toFixed(2));
+    const sumZScore = sumStdDev > 0 ? Number(((sum - expectedSum) / sumStdDev).toFixed(3)) : 0;
+    const midpoint = Math.floor(pool / 2);
+    const oddCount = ticket.filter(n => n % 2 === 1).length;
+    const highCount = ticket.filter(n => n > midpoint).length;
+    const primes = ticket.filter(n => isPrimeNum(n));
+    const diffs = ticket.slice(1).map((n, idx) => n - ticket[idx]);
+    const consecutivePairs = diffs.filter(d => d === 1).length;
+    const isArith = pick >= 3 && new Set(diffs).size === 1;
+    const distinctDecades = new Set(ticket.map(n => Math.floor((n - 1) / 10))).size;
+    const distinctLastDigits = new Set(ticket.map(n => n % 10)).size;
+    const birthdayBalls = ticket.filter(n => n <= 31).length;
+
+    const warnings = [];
+    if (isArith) warnings.push(`Dãy cấp số cộng cách đều (bước ${diffs[0]}), dễ trùng nhiều người chơi.`);
+    if (birthdayBalls === pick && pool >= 45) warnings.push('Toàn bộ số <= 31 (nhóm ngày sinh), dễ phải chia giải.');
+    if (consecutivePairs >= 2) warnings.push(`Có ${consecutivePairs} cặp số liên tiếp trong cùng vé.`);
+    if (oddCount === 0 || oddCount === pick) warnings.push('Toàn bộ là số lẻ hoặc toàn số chẵn.');
+    if (highCount === 0 || highCount === pick) warnings.push(`Toàn bộ nằm trong nửa ${highCount === pick ? 'trên' : 'dưới'} (ngưỡng ${midpoint}).`);
+    if (distinctDecades === 1) warnings.push('Tất cả các số dồn vào cùng một nhóm chục.');
+
+    let crowdingRisk = 'low';
+    if (isArith || (birthdayBalls === pick && pool >= 45) || consecutivePairs >= 3) {
+        crowdingRisk = 'high';
+    } else if (oddCount === 0 || oddCount === pick || highCount === 0 || highCount === pick || distinctDecades === 1 || consecutivePairs === 2) {
+        crowdingRisk = 'medium';
+    }
+
+    return {
+        pool,
+        pick,
+        ticket,
+        sum,
+        expected_sum: expectedSum,
+        sum_std_dev: sumStdDev,
+        sum_z_score: sumZScore,
+        spread: ticket[ticket.length - 1] - ticket[0],
+        odd_count: oddCount,
+        even_count: pick - oddCount,
+        high_midpoint: midpoint,
+        high_count: highCount,
+        low_count: pick - highCount,
+        prime_count: primes.length,
+        consecutive_pairs: consecutivePairs,
+        distinct_decades: distinctDecades,
+        distinct_last_digits: distinctLastDigits,
+        birthday_balls_count: birthdayBalls,
+        crowding_risk: crowdingRisk,
+        crowding_warnings: warnings,
+    };
+}
+
+function renderTicketProfileCard(out, profile) {
+    if (!out || !profile) return;
+    const riskColor =
+        profile.crowding_risk === 'high' ? '#ef4444' : profile.crowding_risk === 'medium' ? '#f59e0b' : '#10b981';
+    const pctText = profile.sum_historical_percentile != null
+        ? ` · Bách phân vị lịch sử: ${esc(profile.sum_historical_percentile)}%`
+        : '';
+    const warningsHtml = (profile.crowding_warnings || []).length
+        ? `<p style="margin-top:6px;color:${riskColor}">${profile.crowding_warnings.map(w => `• ${esc(w)}`).join(' ')}</p>`
+        : '<p style="margin-top:6px;color:#10b981">Cấu trúc vé phân bổ cân bằng (không rơi vào mẫu dễ trùng đám đông).</p>';
+
+    out.innerHTML = `<div class="history-table"><table><thead><tr>
+        <th>Tổng (Kỳ vọng)</th><th>Lẻ / Chẵn</th><th>Cao / Thấp</th><th>Nguyên tố</th><th>Liên tiếp</th><th>Nhóm chục / Đuôi số</th><th>Rủi ro trùng vé</th>
+    </tr></thead><tbody><tr>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.sum)} (${esc(profile.expected_sum)}, z=${esc(profile.sum_z_score)})${pctText}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.odd_count)}L / ${esc(profile.even_count)}C</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.high_count)}C / ${esc(profile.low_count)}T</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.prime_count)}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.consecutive_pairs)}</td>
+        <td style="font-family:'JetBrains Mono',monospace">${esc(profile.distinct_decades)} chục · ${esc(profile.distinct_last_digits)} đuôi</td>
+        <td style="font-family:'JetBrains Mono',monospace;color:${riskColor};font-weight:600">${esc(String(profile.crowding_risk).toUpperCase())}</td>
+    </tr></tbody></table></div>${warningsHtml}`;
+}
+
 function initTicketBacktester() {
     const btnRun = document.getElementById('btnRunBacktest');
     const btnRand = document.getElementById('btnRandomBacktest');
@@ -811,20 +915,12 @@ function initTicketBacktester() {
         return set;
     });
 
-    const isPrimeNumber = (val) => {
-        if (val < 2) return false;
-        for (let d = 2; d * d <= val; d++) {
-            if (val % d === 0) return false;
-        }
-        return true;
-    };
-
     wireSubsetMixPreset('btnTwinPrimeMixBacktest', (pool) => {
         const set = new Set();
         for (let n = 3; n <= pool; n++) {
             if (
-                isPrimeNumber(n) &&
-                ((n - 2 >= 2 && isPrimeNumber(n - 2)) || (n + 2 <= pool && isPrimeNumber(n + 2)))
+                isPrimeNum(n) &&
+                ((n - 2 >= 2 && isPrimeNum(n - 2)) || (n + 2 <= pool && isPrimeNum(n + 2)))
             ) {
                 set.add(n);
             }
@@ -848,7 +944,7 @@ function initTicketBacktester() {
         for (let n = 4; n <= pool; n++) {
             for (let d = 2; d * d <= n; d++) {
                 if (n % d === 0) {
-                    if (isPrimeNumber(d) && isPrimeNumber(n / d)) {
+                    if (isPrimeNum(d) && isPrimeNum(n / d)) {
                         set.add(n);
                     }
                     break;
@@ -913,7 +1009,39 @@ function initTicketBacktester() {
     wireSubsetMixPreset('btnHeptagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 7));
     wireSubsetMixPreset('btnOctagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 8));
 
+    const btnProfile = document.getElementById('btnProfileTicket');
+    if (btnProfile) {
+        btnProfile.addEventListener('click', () => runClientTicketProfile());
+    }
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
+}
+
+async function runClientTicketProfile() {
+    const out = document.getElementById('btProfileOut');
+    const gameSel = document.getElementById('btGameSelect');
+    const input = document.getElementById('btNumbersInput');
+    if (!out || !gameSel || !input) return;
+
+    const parsedRes = parseBacktestTicketInput(gameSel.value, input.value);
+    if (parsedRes.error) {
+        out.innerHTML = `<span style="color:#ef4444">${esc(parsedRes.error)}</span>`;
+        return;
+    }
+    const { spec, ticket } = parsedRes;
+    const localProfile = computeClientTicketProfile(spec.pool, spec.pick, ticket);
+    renderTicketProfileCard(out, localProfile);
+
+    try {
+        const apiProfile = await fetchJSON(
+            `/api/ticket-profile/${encodeURIComponent(gameSel.value)}?numbers=${encodeURIComponent(ticket.join(','))}`,
+        );
+        if (apiProfile && typeof apiProfile.crowding_risk === 'string') {
+            renderTicketProfileCard(out, apiProfile);
+        }
+    } catch (_) {
+        // Static deployment fallback already rendered localProfile above.
+    }
 }
 
 function renderTicketBacktestTable(out, payload) {
@@ -943,26 +1071,20 @@ function renderTicketBacktestTable(out, payload) {
 
 async function runClientTicketBacktest() {
     const out = document.getElementById('btResult');
+    const profileOut = document.getElementById('btProfileOut');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!out || !gameSel || !input) return;
 
     const game = gameSel.value;
-    const spec = BACKTEST_SPECS[game];
-    const parsed = input.value
-        .split(/[\s,;]+/)
-        .map(s => s.trim())
-        .filter(Boolean)
-        .map(Number);
-
-    if (!spec || parsed.some(n => !Number.isInteger(n) || n < 1 || n > spec.pool)) {
-        out.innerHTML = `<span style="color:#ef4444">Các số phải là số nguyên trong khoảng 1..${esc(spec?.pool ?? 55)}.</span>`;
+    const parsedRes = parseBacktestTicketInput(game, input.value);
+    if (parsedRes.error) {
+        out.innerHTML = `<span style="color:#ef4444">${esc(parsedRes.error)}</span>`;
         return;
     }
-    const ticket = [...new Set(parsed)].sort((a, b) => a - b);
-    if (ticket.length !== spec.pick) {
-        out.innerHTML = `<span style="color:#ef4444">${esc(spec.name)} yêu cầu đúng ${esc(spec.pick)} số khác nhau.</span>`;
-        return;
+    const { spec, ticket } = parsedRes;
+    if (profileOut) {
+        renderTicketProfileCard(profileOut, computeClientTicketProfile(spec.pool, spec.pick, ticket));
     }
 
     out.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Đang chấm trên dữ liệu lịch sử...</div>';

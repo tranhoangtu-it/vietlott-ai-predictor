@@ -1541,6 +1541,55 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_octagonal_draws'], 1)
 
+    def test_ticket_profile_endpoint_computes_hypergeometric_metrics_and_crowding_warnings(self):
+        self.assertEqual(self.client.get('/api/ticket-profile/max3d?numbers=1,2,3').status_code, 400)
+        self.assertEqual(self.client.get('/api/ticket-profile/mega645?numbers=1,2,3').status_code, 400)
+        self.assertEqual(
+            self.client.get('/api/ticket-profile/mega645?numbers=1,2,3,4,5,6&limit=0').status_code, 400
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                arith = self.client.get('/api/ticket-profile/mega645?numbers=5,10,15,20,25,30')
+                self.assertEqual(arith.status_code, 200)
+                a_data = arith.get_json()
+                self.assertEqual(a_data['historical_draws'], 0)
+                self.assertIsNone(a_data['sum_historical_percentile'])
+                self.assertTrue(a_data['is_arithmetic_progression'])
+                self.assertEqual(a_data['birthday_balls_count'], 6)
+                self.assertEqual(a_data['crowding_risk'], 'high')
+                self.assertEqual(a_data['sum'], 105)
+                self.assertEqual(a_data['expected_sum'], 138.0)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                    {'draw_id': '002', 'numbers': [40, 41, 42, 43, 44, 45]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                balanced = self.client.post(
+                    '/api/ticket-profile/mega645',
+                    json={'numbers': [7, 14, 21, 28, 35, 42]},
+                )
+                self.assertEqual(balanced.status_code, 200)
+                b_data = balanced.get_json()
+                self.assertEqual(b_data['historical_draws'], 2)
+                self.assertEqual(b_data['sum'], 147)
+                self.assertEqual(b_data['sum_historical_percentile'], 50.0)
+                self.assertEqual(b_data['odd_count'], 3)
+                self.assertEqual(b_data['even_count'], 3)
+                self.assertEqual(b_data['crowding_risk'], 'high')
+
+                well_spread = self.client.post(
+                    '/api/ticket-profile/mega645',
+                    json={'numbers': [3, 14, 22, 29, 36, 44]},
+                )
+                self.assertEqual(well_spread.status_code, 200)
+                w_data = well_spread.get_json()
+                self.assertEqual(w_data['crowding_risk'], 'low')
+                self.assertEqual(w_data['distinct_decades'], 5)
+                self.assertEqual(w_data['distinct_last_digits'], 5)
+
 
 if __name__ == '__main__':
     unittest.main()
