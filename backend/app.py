@@ -667,9 +667,12 @@ def get_evaluation(game_type):
     return jsonify(report)
 
 
-def _parse_ticket_numbers(game_type: str) -> tuple[list[int] | None, tuple | None]:
+def _parse_ticket_numbers(
+    game_type: str, min_count: int | None = None, max_count: int | None = None
+) -> tuple[list[int] | None, tuple | None]:
     spec = GAME_SPECS[game_type]
     raw_nums = None
+    body = None
     if request.method == 'POST':
         body = request.get_json(silent=True)
         if isinstance(body, dict):
@@ -688,8 +691,14 @@ def _parse_ticket_numbers(game_type: str) -> tuple[list[int] | None, tuple | Non
         return None, (jsonify({'error': 'All ticket numbers must be integers'}), 400)
 
     pick, pool = spec['pick'], spec['pool']
-    if len(parsed) != pick or len(set(parsed)) != pick:
-        return None, (jsonify({'error': f'{game_type} requires {pick} distinct numbers'}), 400)
+    lo = pick if min_count is None else min_count
+    hi = pick if max_count is None else max_count
+    if len(parsed) != len(set(parsed)):
+        return None, (jsonify({'error': f'{game_type} numbers must be distinct'}), 400)
+    if lo == hi and len(parsed) != lo:
+        return None, (jsonify({'error': f'{game_type} requires {lo} distinct numbers'}), 400)
+    if len(parsed) < lo or len(parsed) > hi:
+        return None, (jsonify({'error': f'{game_type} requires {lo}..{hi} distinct numbers'}), 400)
     if any(n < 1 or n > pool for n in parsed):
         return None, (jsonify({'error': f'{game_type} numbers must be within 1..{pool}'}), 400)
     return sorted(parsed), None
@@ -2790,6 +2799,140 @@ def get_ticket_profile(game_type):
     profile = _compute_ticket_structural_profile(spec['pool'], spec['pick'], ticket, draws)
     profile['game_type'] = game_type
     return jsonify(profile)
+
+
+def _build_abbreviated_wheel(
+    pool: int,
+    pick: int,
+    candidates: list[int],
+    guarantee: int = 3,
+    max_tickets: int = 10,
+    draws: list[list[int]] | None = None,
+) -> dict:
+    """Build a deterministic greedy abbreviated wheel maximizing t-subset coverage (stdlib only)."""
+    all_t_subsets = list(combinations(candidates, guarantee))
+    total_subsets = len(all_t_subsets)
+    subset_index = {sub: idx for idx, sub in enumerate(all_t_subsets)}
+
+    candidate_tickets = [list(combo) for combo in combinations(candidates, pick)]
+    ticket_cover_sets = [
+        {subset_index[sub] for sub in combinations(ticket, guarantee)}
+        for ticket in candidate_tickets
+    ]
+
+    uncovered = set(range(total_subsets))
+    selected_tickets: list[list[int]] = []
+    used_indices: set[int] = set()
+
+    for _ in range(max_tickets):
+        if not uncovered:
+            break
+        best_idx = -1
+        best_gain = -1
+        for idx, cover in enumerate(ticket_cover_sets):
+            if idx in used_indices:
+                continue
+            gain = len(cover & uncovered)
+            if gain > best_gain:
+                best_gain = gain
+                best_idx = idx
+        if best_idx < 0 or best_gain <= 0:
+            break
+        used_indices.add(best_idx)
+        selected_tickets.append(candidate_tickets[best_idx])
+        uncovered -= ticket_cover_sets[best_idx]
+
+    covered_subsets = total_subsets - len(uncovered)
+    coverage_pct = round((covered_subsets / total_subsets) * 100.0, 2) if total_subsets > 0 else 100.0
+    full_wheel_tickets = math.comb(len(candidates), pick)
+
+    valid_draws = draws or []
+    ticket_sets = [set(t) for t in selected_tickets]
+    best_ticket_match = 0
+    draws_meeting_guarantee = 0
+    draws_with_3plus_hit = 0
+    for d in valid_draws:
+        d_set = set(d)
+        best_for_draw = max((len(t_set & d_set) for t_set in ticket_sets), default=0)
+        if best_for_draw > best_ticket_match:
+            best_ticket_match = best_for_draw
+        if best_for_draw >= guarantee:
+            draws_meeting_guarantee += 1
+        if best_for_draw >= 3:
+            draws_with_3plus_hit += 1
+
+    return {
+        'pool': pool,
+        'pick': pick,
+        'candidates': candidates,
+        'candidate_count': len(candidates),
+        'guarantee': guarantee,
+        'max_tickets': max_tickets,
+        'full_wheel_tickets': full_wheel_tickets,
+        'ticket_count': len(selected_tickets),
+        'tickets': selected_tickets,
+        'total_cost_vnd': len(selected_tickets) * 10000,
+        'total_subsets': total_subsets,
+        'covered_subsets': covered_subsets,
+        'coverage_pct': coverage_pct,
+        'draws_checked': len(valid_draws),
+        'best_ticket_match': best_ticket_match,
+        'draws_meeting_guarantee': draws_meeting_guarantee,
+        'draws_with_3plus_hit': draws_with_3plus_hit,
+    }
+
+
+@app.route('/api/wheel-coverage/<game_type>', methods=['GET', 'POST'])
+def get_wheel_coverage(game_type):
+    """Build a greedy abbreviated lottery wheel and evaluate subset coverage (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    spec = GAME_SPECS[game_type]
+    pick = spec['pick']
+    candidates, cand_err = _parse_ticket_numbers(
+        game_type, min_count=pick + 1, max_count=14
+    )
+    if cand_err is not None:
+        return cand_err
+
+    body = request.get_json(silent=True) if request.method == 'POST' else None
+    raw_guarantee = (
+        body.get('guarantee') if isinstance(body, dict) and 'guarantee' in body
+        else request.args.get('guarantee', 3)
+    )
+    raw_max_tickets = (
+        body.get('max_tickets') if isinstance(body, dict) and 'max_tickets' in body
+        else request.args.get('max_tickets', 10)
+    )
+    try:
+        guarantee = int(raw_guarantee)
+        max_tickets = int(raw_max_tickets)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'guarantee and max_tickets must be integers'}), 400
+
+    max_guarantee = min(4, pick)
+    if guarantee < 2 or guarantee > max_guarantee:
+        return jsonify({'error': f'guarantee must be between 2 and {max_guarantee}'}), 400
+    if max_tickets < 1 or max_tickets > 20:
+        return jsonify({'error': 'max_tickets must be between 1 and 20'}), 400
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    _, _, draws = _load_valid_sorted_draws(game_type, limit)
+    result = _build_abbreviated_wheel(
+        spec['pool'],
+        pick,
+        candidates,
+        guarantee=guarantee,
+        max_tickets=max_tickets,
+        draws=draws,
+    )
+    result['game_type'] = game_type
+    result['generated_at'] = datetime.now().isoformat()
+    return jsonify(result)
 
 
 @app.route('/api/summary')

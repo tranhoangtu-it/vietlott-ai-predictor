@@ -90,6 +90,7 @@ python -m unittest discover tests
 | `GET /api/heptagonal/<game_type>` | Heptagonal-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/octagonal/<game_type>` | Octagonal-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET/POST /api/ticket-profile/<game_type>` | Multi-dimensional hypergeometric ticket structural profile & prize-sharing crowding warnings |
+| `GET/POST /api/wheel-coverage/<game_type>` | Greedy abbreviated wheel builder & t-subset coverage evaluator (`?numbers=`, `?guarantee=`, `?max_tickets=`, `?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

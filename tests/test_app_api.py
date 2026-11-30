@@ -1590,6 +1590,54 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(w_data['distinct_decades'], 5)
                 self.assertEqual(w_data['distinct_last_digits'], 5)
 
+    def test_wheel_coverage_endpoint_builds_abbreviated_wheel_and_validates_inputs(self):
+        self.assertEqual(self.client.get('/api/wheel-coverage/max3d?numbers=1,2,3').status_code, 400)
+        self.assertEqual(self.client.get('/api/wheel-coverage/mega645?numbers=1,2,3,4,5,6').status_code, 400)
+        self.assertEqual(
+            self.client.get('/api/wheel-coverage/mega645?numbers=1,2,3,4,5,6,6').status_code, 400
+        )
+        self.assertEqual(
+            self.client.get('/api/wheel-coverage/mega645?numbers=1,2,3,4,5,6,7&guarantee=5').status_code, 400
+        )
+        self.assertEqual(
+            self.client.get('/api/wheel-coverage/mega645?numbers=1,2,3,4,5,6,7&max_tickets=21').status_code, 400
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 20, 30, 40]},
+                    {'draw_id': '002', 'numbers': [7, 8, 9, 10, 31, 41]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                full_cover = self.client.get(
+                    '/api/wheel-coverage/mega645?numbers=1,2,3,4,5,6,7&guarantee=2&max_tickets=10'
+                )
+                self.assertEqual(full_cover.status_code, 200)
+                fc = full_cover.get_json()
+                self.assertEqual(fc['candidate_count'], 7)
+                self.assertEqual(fc['total_subsets'], 21)
+                self.assertEqual(fc['covered_subsets'], 21)
+                self.assertEqual(fc['coverage_pct'], 100.0)
+                self.assertGreaterEqual(fc['ticket_count'], 2)
+                self.assertLessEqual(fc['ticket_count'], 10)
+                self.assertEqual(fc['total_cost_vnd'], fc['ticket_count'] * 10000)
+                self.assertEqual(fc['draws_checked'], 2)
+                self.assertGreaterEqual(fc['best_ticket_match'], 3)
+                self.assertEqual(fc['draws_with_3plus_hit'], 1)
+
+                bounded = self.client.post(
+                    '/api/wheel-coverage/power655',
+                    json={'numbers': [5, 11, 17, 23, 29, 35, 41, 47, 53], 'guarantee': 3, 'max_tickets': 4},
+                )
+                self.assertEqual(bounded.status_code, 200)
+                bd = bounded.get_json()
+                self.assertEqual(bd['ticket_count'], 4)
+                self.assertEqual(bd['total_subsets'], 84)
+                self.assertGreater(bd['covered_subsets'], 40)
+                self.assertEqual(bd['total_cost_vnd'], 40000)
+
 
 if __name__ == '__main__':
     unittest.main()

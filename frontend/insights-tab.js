@@ -1009,6 +1009,46 @@ function initTicketBacktester() {
     wireSubsetMixPreset('btnHeptagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 7));
     wireSubsetMixPreset('btnOctagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 8));
 
+    const btnWheel = document.getElementById('btnWheelOptimalBacktest');
+    if (btnWheel) {
+        btnWheel.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const candidateSize = Math.min(14, Math.max(spec.pick + 3, spec.pick + 1));
+            const history = await fetchJSON(`${DATA_BASE}/${game}_history.json`);
+            const recent = (Array.isArray(history) ? history : history?.draws || [])
+                .map(r => (Array.isArray(r?.numbers) ? r.numbers.slice(0, spec.drawn) : []))
+                .filter(d => d.length >= spec.drawn)
+                .slice(0, 120);
+            const counts = new Map();
+            for (const d of recent) {
+                for (const n of d) {
+                    if (n >= 1 && n <= spec.pool) counts.set(n, (counts.get(n) || 0) + 1);
+                }
+            }
+            const ranked = [...counts.entries()]
+                .sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+                .map(([n]) => n);
+            for (let n = 1; ranked.length < candidateSize && n <= spec.pool; n++) {
+                if (!ranked.includes(n)) ranked.push(n);
+            }
+            const candidates = ranked.slice(0, candidateSize).sort((a, b) => a - b);
+            let pickedTicket = candidates.slice(0, spec.pick);
+            try {
+                const wheelRes = await fetchJSON(
+                    `/api/wheel-coverage/${encodeURIComponent(game)}?numbers=${encodeURIComponent(candidates.join(','))}&guarantee=3&max_tickets=6`,
+                );
+                if (Array.isArray(wheelRes?.tickets) && wheelRes.tickets.length > 0) {
+                    pickedTicket = wheelRes.tickets[0];
+                }
+            } catch (_) {
+                // Static deployment fallback uses top balanced candidate slice.
+            }
+            input.value = pickedTicket.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
