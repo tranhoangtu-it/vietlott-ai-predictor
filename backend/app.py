@@ -2052,6 +2052,71 @@ def get_triplets(game_type):
     })
 
 
+@app.route('/api/digital-roots/<game_type>')
+def get_digital_roots(game_type):
+    """Return mod-9 digital-root ball/draw-sum shares and exact distinct-root odds (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    bucket_sizes = {r: 0 for r in range(1, 10)}
+    for n in range(1, pool + 1):
+        bucket_sizes[1 + ((n - 1) % 9)] += 1
+
+    total_combos = math.comb(pool, drawn)
+    distinct_ways = (
+        sum(math.prod(bucket_sizes[r] for r in subset) for subset in combinations(range(1, 10), drawn))
+        if drawn <= 9
+        else 0
+    )
+    theoretical_all_distinct_roots_pct = round((distinct_ways / total_combos) * 100.0, 2) if total_combos > 0 else 0.0
+
+    ball_root_counts: Counter[int] = Counter()
+    sum_root_counts: Counter[int] = Counter()
+    all_distinct_roots_draws = 0
+    for draw in draws:
+        roots = [1 + ((n - 1) % 9) for n in draw]
+        ball_root_counts.update(roots)
+        sum_root_counts[1 + ((sum(draw) - 1) % 9)] += 1
+        if len(set(roots)) == len(roots):
+            all_distinct_roots_draws += 1
+
+    total_draws = len(draws)
+    total_balls = total_draws * drawn
+    roots_out = [
+        {
+            'root': r,
+            'pool_count': bucket_sizes[r],
+            'expected_ball_share_pct': round((bucket_sizes[r] / pool) * 100.0, 2),
+            'ball_count': ball_root_counts[r],
+            'ball_share_pct': round((ball_root_counts[r] / total_balls) * 100.0, 2) if total_balls > 0 else 0.0,
+            'draw_sum_count': sum_root_counts[r],
+            'draw_sum_share_pct': round((sum_root_counts[r] / total_draws) * 100.0, 2),
+        }
+        for r in range(1, 10)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'all_distinct_roots_draws': all_distinct_roots_draws,
+        'all_distinct_roots_share_pct': round((all_distinct_roots_draws / total_draws) * 100.0, 2),
+        'theoretical_all_distinct_roots_pct': theoretical_all_distinct_roots_pct,
+        'roots': roots_out,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

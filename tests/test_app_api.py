@@ -887,6 +887,43 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(len(lim_json['top_triplets']), 1)
 
+    def test_digital_roots_endpoint_computes_root_shares_and_exact_distinct_odds(self):
+        self.assertEqual(self.client.get('/api/digital-roots/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/digital-roots/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/digital-roots/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 4, 5, 6]},
+                    {'draw_id': '002', 'numbers': [1, 10, 19, 28, 37, 2]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/digital-roots/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['all_distinct_roots_draws'], 1)
+                self.assertEqual(data['all_distinct_roots_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_all_distinct_roots_pct'], 16.11)
+                self.assertEqual(len(data['roots']), 9)
+                by_root = {item['root']: item for item in data['roots']}
+                self.assertEqual(by_root[1]['pool_count'], 5)
+                self.assertEqual(by_root[1]['ball_count'], 6)
+                self.assertEqual(by_root[1]['ball_share_pct'], 50.0)
+                self.assertEqual(by_root[3]['draw_sum_count'], 1)
+                self.assertEqual(by_root[7]['draw_sum_count'], 1)
+
+                lim = self.client.get('/api/digital-roots/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['all_distinct_roots_draws'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

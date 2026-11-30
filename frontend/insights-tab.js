@@ -207,6 +207,7 @@ function initTicketBacktester() {
     const btnZeroPrime = document.getElementById('btnZeroPrimeBacktest');
     const btnFourZones = document.getElementById('btnFourZonesBacktest');
     const btnHotTriplet = document.getElementById('btnHotTripletBacktest');
+    const btnDistinctRoots = document.getElementById('btnDistinctRootsBacktest');
     const gameSel = document.getElementById('btGameSelect');
     const input = document.getElementById('btNumbersInput');
     if (!btnRun || !btnRand || !gameSel || !input) return;
@@ -712,6 +713,38 @@ function initTicketBacktester() {
                 if (!selected.has(n)) remaining.push(n);
             }
             const full = [...selected, ...sampleFrom(remaining, Math.max(0, spec.pick - selected.size))]
+                .slice(0, spec.pick)
+                .sort((a, b) => a - b);
+            input.value = full.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
+    if (btnDistinctRoots) {
+        btnDistinctRoots.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const targetRoots = sampleFrom([1, 2, 3, 4, 5, 6, 7, 8, 9], Math.min(spec.pick, 9));
+            const picked = [];
+            const used = new Set();
+            for (const root of targetRoots) {
+                const candidates = [];
+                for (let n = 1; n <= spec.pool; n++) {
+                    if (!used.has(n) && (1 + ((n - 1) % 9)) === root) {
+                        candidates.push(n);
+                    }
+                }
+                if (candidates.length > 0) {
+                    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+                    picked.push(chosen);
+                    used.add(chosen);
+                }
+            }
+            const rest = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                if (!used.has(n)) rest.push(n);
+            }
+            const full = [...picked, ...sampleFrom(rest, Math.max(0, spec.pick - picked.length))]
                 .slice(0, spec.pick)
                 .sort((a, b) => a - b);
             input.value = full.join(', ');
