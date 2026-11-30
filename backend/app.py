@@ -2117,6 +2117,90 @@ def get_digital_roots(game_type):
     })
 
 
+@app.route('/api/squares/<game_type>')
+def get_squares(game_type):
+    """Return perfect-square number counts and exact hypergeometric odds per draw (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    squares = [n for n in range(1, pool + 1) if math.isqrt(n) ** 2 == n]
+    square_set = set(squares)
+    square_pool_count = len(squares)
+    total_combos = math.comb(pool, drawn)
+    non_squares = pool - square_pool_count
+
+    theoretical_zero_square_pct = (
+        round((math.comb(non_squares, drawn) / total_combos) * 100.0, 2)
+        if total_combos > 0 and non_squares >= drawn
+        else 0.0
+    )
+    expected_squares_per_draw = round((drawn * square_pool_count) / pool, 4)
+
+    square_draw_hist: Counter[int] = Counter()
+    square_ball_counts: Counter[int] = Counter()
+    total_squares_seen = 0
+    for draw in draws:
+        matched_squares = [n for n in draw if n in square_set]
+        square_draw_hist[len(matched_squares)] += 1
+        square_ball_counts.update(matched_squares)
+        total_squares_seen += len(matched_squares)
+
+    total_draws = len(draws)
+    max_k = min(square_pool_count, drawn)
+    count_distribution = []
+    for k in range(max_k + 1):
+        obs = square_draw_hist[k]
+        theo_ways = (
+            math.comb(square_pool_count, k) * math.comb(non_squares, drawn - k)
+            if drawn - k <= non_squares
+            else 0
+        )
+        theo_pct = round((theo_ways / total_combos) * 100.0, 2) if total_combos > 0 else 0.0
+        count_distribution.append({
+            'square_count': k,
+            'observed_draws': obs,
+            'observed_pct': round((obs / total_draws) * 100.0, 2),
+            'theoretical_pct': theo_pct,
+        })
+
+    square_balls = [
+        {
+            'number': sq,
+            'root': math.isqrt(sq),
+            'count': square_ball_counts[sq],
+            'draw_share_pct': round((square_ball_counts[sq] / total_draws) * 100.0, 2),
+        }
+        for sq in squares
+    ]
+
+    zero_square_draws = square_draw_hist[0]
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'square_pool_count': square_pool_count,
+        'squares': squares,
+        'zero_square_draws': zero_square_draws,
+        'zero_square_share_pct': round((zero_square_draws / total_draws) * 100.0, 2),
+        'theoretical_zero_square_pct': theoretical_zero_square_pct,
+        'mean_squares_per_draw': round(total_squares_seen / total_draws, 4),
+        'expected_squares_per_draw': expected_squares_per_draw,
+        'count_distribution': count_distribution,
+        'square_balls': square_balls,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

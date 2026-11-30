@@ -924,6 +924,47 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['all_distinct_roots_draws'], 0)
 
+    def test_squares_endpoint_computes_exact_hypergeometric_square_odds(self):
+        self.assertEqual(self.client.get('/api/squares/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/squares/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/squares/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 4, 9, 2, 3, 5]},
+                    {'draw_id': '002', 'numbers': [2, 3, 5, 6, 7, 8]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/squares/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['square_pool_count'], 6)
+                self.assertEqual(data['squares'], [1, 4, 9, 16, 25, 36])
+                self.assertEqual(data['zero_square_draws'], 1)
+                self.assertEqual(data['zero_square_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_square_pct'], 40.06)
+                self.assertEqual(data['mean_squares_per_draw'], 1.5)
+                self.assertEqual(data['expected_squares_per_draw'], 0.8)
+                by_k = {row['square_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[3]['observed_draws'], 1)
+                by_sq = {row['number']: row for row in data['square_balls']}
+                self.assertEqual(by_sq[9]['root'], 3)
+                self.assertEqual(by_sq[9]['count'], 1)
+                self.assertEqual(by_sq[36]['count'], 0)
+
+                lim = self.client.get('/api/squares/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_square_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

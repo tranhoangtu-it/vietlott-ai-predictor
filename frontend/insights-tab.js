@@ -752,6 +752,26 @@ function initTicketBacktester() {
         });
     }
 
+    const btnSquareMix = document.getElementById('btnSquareMixBacktest');
+    if (btnSquareMix) {
+        btnSquareMix.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const squares = [];
+            const nonSquares = [];
+            for (let n = 1; n <= spec.pool; n++) {
+                const r = Math.floor(Math.sqrt(n));
+                if (r * r === n) squares.push(n);
+                else nonSquares.push(n);
+            }
+            const chosenSquares = sampleFrom(squares, Math.min(2, squares.length, spec.pick));
+            const chosenRest = sampleFrom(nonSquares, Math.max(0, spec.pick - chosenSquares.length));
+            const full = [...chosenSquares, ...chosenRest].slice(0, spec.pick).sort((a, b) => a - b);
+            input.value = full.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 
