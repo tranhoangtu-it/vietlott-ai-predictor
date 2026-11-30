@@ -2494,9 +2494,21 @@ def _is_semiprime(n: int) -> bool:
     return False
 
 
-@app.route('/api/semiprimes/<game_type>')
-def get_semiprimes(game_type):
-    """Return semiprime counts and exact hypergeometric odds per draw (stdlib only)."""
+def _is_abundant(n: int) -> bool:
+    if n < 12:
+        return False
+    divisor_sum = 1
+    for d in range(2, math.isqrt(n) + 1):
+        if n % d == 0:
+            divisor_sum += d
+            other = n // d
+            if other != d:
+                divisor_sum += other
+    return divisor_sum > n
+
+
+def _serve_pool_subset_odds(game_type: str, key: str, build_subset):
+    """Validate query params and emit exact hypergeometric odds JSON for a number subset."""
     if err := _validate_game_type(game_type, set(GAME_SPECS)):
         return err
 
@@ -2508,20 +2520,19 @@ def get_semiprimes(game_type):
     if not draws:
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
-    semiprime_numbers = [n for n in range(4, pool + 1) if _is_semiprime(n)]
-
-    stats = _evaluate_pool_subset_odds(pool, drawn, draws, semiprime_numbers, 'semiprime_count')
+    subset_numbers = build_subset(pool)
+    stats = _evaluate_pool_subset_odds(pool, drawn, draws, subset_numbers, f'{key}_count')
     ball_counts = stats['ball_counts']
     total_draws = stats['total_draws']
 
-    semiprime_balls = [
+    subset_balls = [
         {
-            'number': sp_val,
+            'number': val,
             'index': idx + 1,
-            'count': ball_counts[sp_val],
-            'draw_share_pct': round((ball_counts[sp_val] / total_draws) * 100.0, 2),
+            'count': ball_counts[val],
+            'draw_share_pct': round((ball_counts[val] / total_draws) * 100.0, 2),
         }
-        for idx, sp_val in enumerate(semiprime_numbers)
+        for idx, val in enumerate(subset_numbers)
     ]
 
     return jsonify({
@@ -2530,17 +2541,37 @@ def get_semiprimes(game_type):
         'drawn': drawn,
         'limit': limit,
         'total_draws': total_draws,
-        'semiprime_pool_count': stats['pool_count'],
-        'semiprime_numbers': semiprime_numbers,
-        'zero_semiprime_draws': stats['zero_draws'],
-        'zero_semiprime_share_pct': stats['zero_share_pct'],
-        'theoretical_zero_semiprime_pct': stats['theoretical_zero_pct'],
-        'mean_semiprime_per_draw': stats['mean_per_draw'],
-        'expected_semiprime_per_draw': stats['expected_per_draw'],
+        f'{key}_pool_count': stats['pool_count'],
+        f'{key}_numbers': subset_numbers,
+        f'zero_{key}_draws': stats['zero_draws'],
+        f'zero_{key}_share_pct': stats['zero_share_pct'],
+        f'theoretical_zero_{key}_pct': stats['theoretical_zero_pct'],
+        f'mean_{key}_per_draw': stats['mean_per_draw'],
+        f'expected_{key}_per_draw': stats['expected_per_draw'],
         'count_distribution': stats['count_distribution'],
-        'semiprime_balls': semiprime_balls,
+        f'{key}_balls': subset_balls,
         'generated_at': datetime.now().isoformat(),
     })
+
+
+@app.route('/api/semiprimes/<game_type>')
+def get_semiprimes(game_type):
+    """Return semiprime counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type,
+        'semiprime',
+        lambda pool: [n for n in range(4, pool + 1) if _is_semiprime(n)],
+    )
+
+
+@app.route('/api/abundant/<game_type>')
+def get_abundant(game_type):
+    """Return abundant-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type,
+        'abundant',
+        lambda pool: [n for n in range(12, pool + 1) if _is_abundant(n)],
+    )
 
 
 @app.route('/api/summary')

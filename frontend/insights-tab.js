@@ -858,6 +858,25 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnAbundantMixBacktest', (pool) => {
+        const set = new Set();
+        for (let n = 12; n <= pool; n++) {
+            let sum = 1;
+            for (let d = 2; d * d <= n; d++) {
+                if (n % d === 0) {
+                    sum += d;
+                    if (d * d !== n) {
+                        sum += n / d;
+                    }
+                }
+            }
+            if (sum > n) {
+                set.add(n);
+            }
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 
