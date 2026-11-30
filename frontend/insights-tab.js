@@ -911,6 +911,7 @@ function initTicketBacktester() {
 
     wireSubsetMixPreset('btnHexagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 6));
     wireSubsetMixPreset('btnHeptagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 7));
+    wireSubsetMixPreset('btnOctagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 8));
 
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }

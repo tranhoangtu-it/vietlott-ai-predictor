@@ -2660,6 +2660,14 @@ def get_heptagonal(game_type):
     )
 
 
+@app.route('/api/octagonal/<game_type>')
+def get_octagonal(game_type):
+    """Return octagonal-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type, 'octagonal', lambda pool: _polygonal_up_to(pool, 8)
+    )
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

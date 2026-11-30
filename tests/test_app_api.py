@@ -1503,6 +1503,44 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_heptagonal_draws'], 1)
 
+    def test_octagonal_endpoint_computes_exact_hypergeometric_octagonal_odds(self):
+        self.assertEqual(self.client.get('/api/octagonal/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/octagonal/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/octagonal/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 8, 21, 30, 31, 32]},
+                    {'draw_id': '002', 'numbers': [2, 3, 4, 5, 6, 7]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/octagonal/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['octagonal_pool_count'], 4)
+                self.assertEqual(data['octagonal_numbers'], [1, 8, 21, 40])
+                self.assertEqual(data['zero_octagonal_draws'], 1)
+
+                Path(tmpdir, 'power535.json').write_text(
+                    json.dumps({'draws': [{'draw_id': 'p1', 'numbers': [1, 8, 21, 30, 35], 'special': 2}]}),
+                    encoding='utf-8',
+                )
+                p535 = self.client.get('/api/octagonal/power535').get_json()
+                self.assertEqual(p535['octagonal_pool_count'], 3)
+                self.assertEqual(p535['octagonal_numbers'], [1, 8, 21])
+
+                lim = self.client.get('/api/octagonal/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_octagonal_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
