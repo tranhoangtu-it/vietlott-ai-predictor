@@ -87,6 +87,7 @@ python -m unittest discover tests
 | `GET /api/tetrahedral/<game_type>` | Tetrahedral-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/cubes/<game_type>` | Perfect-cube ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/hexagonal/<game_type>` | Hexagonal-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
+| `GET /api/heptagonal/<game_type>` | Heptagonal-number ball frequencies & exact hypergeometric draw-count odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

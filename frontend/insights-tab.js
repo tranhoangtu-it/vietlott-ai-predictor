@@ -901,13 +901,16 @@ function initTicketBacktester() {
         return set;
     });
 
-    wireSubsetMixPreset('btnHexagonalMixBacktest', (pool) => {
+    const polygonalNumbersUpTo = (pool, sides) => {
         const set = new Set();
-        for (let k = 1; k * (2 * k - 1) <= pool; k++) {
-            set.add(k * (2 * k - 1));
+        for (let k = 1; (k * ((sides - 2) * k - (sides - 4))) / 2 <= pool; k++) {
+            set.add((k * ((sides - 2) * k - (sides - 4))) / 2);
         }
         return set;
-    });
+    };
+
+    wireSubsetMixPreset('btnHexagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 6));
+    wireSubsetMixPreset('btnHeptagonalMixBacktest', (pool) => polygonalNumbersUpTo(pool, 7));
 
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }

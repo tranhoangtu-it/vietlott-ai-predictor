@@ -2537,11 +2537,12 @@ def _is_perfect_cube(n: int) -> bool:
     return k ** 3 == n
 
 
-def _hexagonal_up_to(pool: int) -> list[int]:
+def _polygonal_up_to(pool: int, sides: int) -> list[int]:
+    """Return s-gonal numbers <= pool (sides >= 3) using integer arithmetic only."""
     out = []
     k = 1
-    while (h := k * (2 * k - 1)) <= pool:
-        out.append(h)
+    while (val := k * ((sides - 2) * k - (sides - 4)) // 2) <= pool:
+        out.append(val)
         k += 1
     return out
 
@@ -2646,7 +2647,17 @@ def get_cubes(game_type):
 @app.route('/api/hexagonal/<game_type>')
 def get_hexagonal(game_type):
     """Return hexagonal-number counts and exact hypergeometric odds per draw (stdlib only)."""
-    return _serve_pool_subset_odds(game_type, 'hexagonal', _hexagonal_up_to)
+    return _serve_pool_subset_odds(
+        game_type, 'hexagonal', lambda pool: _polygonal_up_to(pool, 6)
+    )
+
+
+@app.route('/api/heptagonal/<game_type>')
+def get_heptagonal(game_type):
+    """Return heptagonal-number counts and exact hypergeometric odds per draw (stdlib only)."""
+    return _serve_pool_subset_odds(
+        game_type, 'heptagonal', lambda pool: _polygonal_up_to(pool, 7)
+    )
 
 
 @app.route('/api/summary')
