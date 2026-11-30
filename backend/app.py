@@ -2374,6 +2374,59 @@ def get_palindromes(game_type):
     })
 
 
+@app.route('/api/twin-primes/<game_type>')
+def get_twin_primes(game_type):
+    """Return twin-prime counts and exact hypergeometric odds per draw (stdlib only)."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    twin_primes = [
+        n
+        for n in range(3, pool + 1)
+        if _is_prime(n) and ((n - 2 >= 2 and _is_prime(n - 2)) or (n + 2 <= pool and _is_prime(n + 2)))
+    ]
+
+    stats = _evaluate_pool_subset_odds(pool, drawn, draws, twin_primes, 'twin_prime_count')
+    ball_counts = stats['ball_counts']
+    total_draws = stats['total_draws']
+
+    twin_prime_balls = [
+        {
+            'number': tp_val,
+            'index': idx + 1,
+            'count': ball_counts[tp_val],
+            'draw_share_pct': round((ball_counts[tp_val] / total_draws) * 100.0, 2),
+        }
+        for idx, tp_val in enumerate(twin_primes)
+    ]
+
+    return jsonify({
+        'game_type': game_type,
+        'pool': pool,
+        'drawn': drawn,
+        'limit': limit,
+        'total_draws': total_draws,
+        'twin_prime_pool_count': stats['pool_count'],
+        'twin_prime_numbers': twin_primes,
+        'zero_twin_prime_draws': stats['zero_draws'],
+        'zero_twin_prime_share_pct': stats['zero_share_pct'],
+        'theoretical_zero_twin_prime_pct': stats['theoretical_zero_pct'],
+        'mean_twin_prime_per_draw': stats['mean_per_draw'],
+        'expected_twin_prime_per_draw': stats['expected_per_draw'],
+        'count_distribution': stats['count_distribution'],
+        'twin_prime_balls': twin_prime_balls,
+        'generated_at': datetime.now().isoformat(),
+    })
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

@@ -811,6 +811,23 @@ function initTicketBacktester() {
         return set;
     });
 
+    wireSubsetMixPreset('btnTwinPrimeMixBacktest', (pool) => {
+        const isPrime = (val) => {
+            if (val < 2) return false;
+            for (let d = 2; d * d <= val; d++) {
+                if (val % d === 0) return false;
+            }
+            return true;
+        };
+        const set = new Set();
+        for (let n = 3; n <= pool; n++) {
+            if (isPrime(n) && ((n - 2 >= 2 && isPrime(n - 2)) || (n + 2 <= pool && isPrime(n + 2)))) {
+                set.add(n);
+            }
+        }
+        return set;
+    });
+
     btnRun.addEventListener('click', () => runClientTicketBacktest());
 }
 

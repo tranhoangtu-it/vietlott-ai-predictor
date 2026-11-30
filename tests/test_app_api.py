@@ -1094,6 +1094,51 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(lim_json['total_draws'], 1)
                 self.assertEqual(lim_json['zero_palindrome_draws'], 1)
 
+    def test_twin_primes_endpoint_computes_exact_hypergeometric_twin_prime_odds(self):
+        self.assertEqual(self.client.get('/api/twin-primes/max3d').status_code, 400)
+        self.assertEqual(self.client.get('/api/twin-primes/mega645?limit=0').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                self.assertEqual(self.client.get('/api/twin-primes/power655').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [3, 5, 7, 1, 2, 4]},
+                    {'draw_id': '002', 'numbers': [1, 2, 4, 6, 8, 10]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/twin-primes/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['pool'], 45)
+                self.assertEqual(data['drawn'], 6)
+                self.assertEqual(data['total_draws'], 2)
+                self.assertEqual(data['twin_prime_pool_count'], 11)
+                self.assertEqual(
+                    data['twin_prime_numbers'],
+                    [3, 5, 7, 11, 13, 17, 19, 29, 31, 41, 43],
+                )
+                self.assertEqual(data['zero_twin_prime_draws'], 1)
+                self.assertEqual(data['zero_twin_prime_share_pct'], 50.0)
+                self.assertEqual(data['theoretical_zero_twin_prime_pct'], 16.51)
+                self.assertEqual(data['mean_twin_prime_per_draw'], 1.5)
+                self.assertEqual(data['expected_twin_prime_per_draw'], 1.4667)
+                by_k = {row['twin_prime_count']: row for row in data['count_distribution']}
+                self.assertEqual(by_k[0]['observed_draws'], 1)
+                self.assertEqual(by_k[3]['observed_draws'], 1)
+                by_tp = {row['number']: row for row in data['twin_prime_balls']}
+                self.assertEqual(by_tp[3]['index'], 1)
+                self.assertEqual(by_tp[3]['count'], 1)
+                self.assertEqual(by_tp[43]['index'], 11)
+                self.assertEqual(by_tp[43]['count'], 0)
+
+                lim = self.client.get('/api/twin-primes/mega645?limit=1')
+                self.assertEqual(lim.status_code, 200)
+                lim_json = lim.get_json()
+                self.assertEqual(lim_json['total_draws'], 1)
+                self.assertEqual(lim_json['zero_twin_prime_draws'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
