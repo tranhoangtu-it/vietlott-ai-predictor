@@ -3361,6 +3361,119 @@ def get_min_gap(game_type):
     return jsonify(payload)
 
 
+def _compute_span_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute per-draw ticket span (max - min) distribution vs exact order-statistic odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    if drawn < 2 or pool < drawn:
+        return {
+            'total_draws': total_draws,
+            'pool_size': pool,
+            'numbers_drawn': drawn,
+            'min_possible_span': 0,
+            'max_possible_span': 0,
+            'mean_span': 0.0,
+            'expected_span': 0.0,
+            'median_span': 0.0,
+            'mode_span': 0,
+            'balanced_band': [0, 0],
+            'balanced_draws': 0,
+            'balanced_pct': 0.0,
+            'theoretical_balanced_pct': 0.0,
+            'recent_10_avg_span': 0.0,
+            'latest_draw': list(draws[-1]) if draws else [],
+            'latest_span': 0,
+            'distribution': [],
+        }
+
+    min_possible = drawn - 1
+    max_possible = pool - 1
+    spans: list[int] = []
+    span_counts: dict[int, int] = {}
+    for draw in draws:
+        span = draw[-1] - draw[0]
+        spans.append(span)
+        span_counts[span] = span_counts.get(span, 0) + 1
+
+    sorted_spans = sorted(spans)
+    mid = total_draws // 2
+    median_span = (
+        float(sorted_spans[mid])
+        if total_draws % 2 == 1
+        else round((sorted_spans[mid - 1] + sorted_spans[mid]) / 2.0, 2)
+    )
+    mode_span = max(
+        range(min_possible, max_possible + 1),
+        key=lambda s: (span_counts.get(s, 0), -s),
+    )
+
+    theo_probs: dict[int, float] = {}
+    for s in range(min_possible, max_possible + 1):
+        exact_count = (pool - s) * math.comb(s - 1, drawn - 2)
+        theo_probs[s] = exact_count / total_combos if total_combos > 0 else 0.0
+
+    expected_span = round(((drawn - 1) * (pool + 1)) / (drawn + 1), 4)
+    band_low = max(min_possible, round(expected_span * 0.75))
+    band_high = min(max_possible, max(band_low + 1, round(expected_span * 1.15)))
+    balanced_draws = sum(1 for s in spans if band_low <= s <= band_high)
+    theo_balanced = sum(theo_probs.get(s, 0.0) for s in range(band_low, band_high + 1))
+    recent = spans[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = span_counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'span': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_span': min_possible,
+        'max_possible_span': max_possible,
+        'mean_span': round(sum(spans) / total_draws, 4),
+        'expected_span': expected_span,
+        'median_span': median_span,
+        'mode_span': mode_span,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_span': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_span': spans[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/span/<game_type>')
+def get_span(game_type):
+    """Return draw span (max - min) distribution & balanced band vs exact combinatorial odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_span_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

@@ -1884,6 +1884,64 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMinGapSpacedBacktest', insights_js)
         self.assertIn('/api/min-gap/', insights_js)
 
+    def test_span_endpoint_computes_exact_range_odds_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/span/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/span/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/span/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/span/mega645').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [10, 15, 20, 25, 30, 34]},
+                    {'draw_id': '002', 'numbers': [2, 10, 18, 26, 34, 38]},
+                    {'draw_id': '003', 'numbers': [4, 12, 20, 28, 34, 40]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/span/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_span'], 5)
+                self.assertEqual(data['max_possible_span'], 44)
+                self.assertAlmostEqual(data['expected_span'], round(5 * 46 / 7, 4), places=4)
+                self.assertAlmostEqual(data['mean_span'], round((24 + 36 + 36) / 3, 4), places=4)
+                self.assertEqual(data['median_span'], 36.0)
+                self.assertEqual(data['mode_span'], 36)
+                self.assertEqual(data['latest_span'], 36)
+                self.assertEqual(data['latest_draw'], [4, 12, 20, 28, 34, 40])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                span36_row = next(r for r in data['distribution'] if r['span'] == 36)
+                self.assertEqual(span36_row['draws'], 2)
+
+                limited = self.client.get('/api/span/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_span'], 36.0)
+
+        for game, expected_mean in [('power655', 40.0), ('keno', round(19 * 81 / 21, 4))]:
+            live_res = self.client.get(f'/api/span/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertAlmostEqual(live_data['expected_span'], expected_mean, places=4)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnSpanBalancedBacktest"', index_html)
+        self.assertIn('btnSpanBalancedBacktest', insights_js)
+        self.assertIn('/api/span/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
