@@ -94,6 +94,7 @@ python -m unittest discover tests
 | `GET /api/carryover/<game_type>` | Consecutive-draw carryover repeat counts, latest draw & exact hypergeometric repeat odds (`?limit=`) |
 | `GET /api/first-last/<game_type>` | Min/max ball boundary distributions vs exact order-statistic hypergeometric odds (`?limit=`) |
 | `GET /api/max-gap/<game_type>` | Maximum adjacent gap distribution, balanced band & exact inclusion-exclusion odds (`?limit=`) |
+| `GET /api/min-gap/<game_type>` | Minimum adjacent gap distribution, non-consecutive spacing & exact combinatorial tail odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

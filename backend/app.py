@@ -3240,6 +3240,127 @@ def get_max_gap(game_type):
     return jsonify(payload)
 
 
+def _compute_min_gap_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute per-draw minimum adjacent gap statistics vs exact combinatorial tail odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    if drawn < 2:
+        return {
+            'total_draws': total_draws,
+            'pool_size': pool,
+            'numbers_drawn': drawn,
+            'min_possible_gap': 1,
+            'max_possible_gap': 1,
+            'mean_min_gap': 0.0,
+            'expected_min_gap': 0.0,
+            'median_min_gap': 0.0,
+            'mode_min_gap': 0,
+            'no_consecutive_draws': 0,
+            'no_consecutive_pct': 0.0,
+            'theoretical_no_consecutive_pct': 0.0,
+            'well_spaced_ge_3_draws': 0,
+            'well_spaced_ge_3_pct': 0.0,
+            'theoretical_well_spaced_ge_3_pct': 0.0,
+            'recent_10_avg_min_gap': 0.0,
+            'latest_draw': list(draws[-1]) if draws else [],
+            'latest_min_gap': 0,
+            'distribution': [],
+        }
+
+    max_possible = max(1, (pool - 1) // (drawn - 1))
+    min_gaps: list[int] = []
+    gap_counts: dict[int, int] = {}
+    for draw in draws:
+        gap = min(b - a for a, b in zip(draw, draw[1:])) if len(draw) >= 2 else 0
+        min_gaps.append(gap)
+        gap_counts[gap] = gap_counts.get(gap, 0) + 1
+
+    def tail_ge(g: int) -> int:
+        if g <= 1:
+            return total_combos
+        eff_pool = pool - (drawn - 1) * (g - 1)
+        return math.comb(eff_pool, drawn) if eff_pool >= drawn else 0
+
+    sorted_gaps = sorted(min_gaps)
+    mid = total_draws // 2
+    median_gap = (
+        float(sorted_gaps[mid])
+        if total_draws % 2 == 1
+        else round((sorted_gaps[mid - 1] + sorted_gaps[mid]) / 2.0, 2)
+    )
+    mode_gap = max(range(1, max_possible + 1), key=lambda g: (gap_counts.get(g, 0), -g))
+
+    expected_min_gap = 0.0
+    theo_probs: dict[int, float] = {}
+    for g in range(1, max_possible + 1):
+        exact_count = tail_ge(g) - tail_ge(g + 1)
+        prob = exact_count / total_combos if total_combos > 0 else 0.0
+        theo_probs[g] = prob
+        expected_min_gap += g * prob
+
+    no_consecutive_draws = sum(1 for g in min_gaps if g >= 2)
+    well_spaced_ge_3_draws = sum(1 for g in min_gaps if g >= 3)
+    theo_no_consec = tail_ge(2) / total_combos if total_combos > 0 else 0.0
+    theo_ge_3 = tail_ge(3) / total_combos if total_combos > 0 else 0.0
+    recent = min_gaps[-10:]
+
+    distribution = []
+    for g in range(1, max_possible + 1):
+        emp_count = gap_counts.get(g, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[g] * 100.0, 2)
+        distribution.append({
+            'gap': g,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_gap': 1,
+        'max_possible_gap': max_possible,
+        'mean_min_gap': round(sum(min_gaps) / total_draws, 4),
+        'expected_min_gap': round(expected_min_gap, 4),
+        'median_min_gap': median_gap,
+        'mode_min_gap': mode_gap,
+        'no_consecutive_draws': no_consecutive_draws,
+        'no_consecutive_pct': round((no_consecutive_draws / total_draws) * 100.0, 2),
+        'theoretical_no_consecutive_pct': round(theo_no_consec * 100.0, 2),
+        'well_spaced_ge_3_draws': well_spaced_ge_3_draws,
+        'well_spaced_ge_3_pct': round((well_spaced_ge_3_draws / total_draws) * 100.0, 2),
+        'theoretical_well_spaced_ge_3_pct': round(theo_ge_3 * 100.0, 2),
+        'recent_10_avg_min_gap': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_min_gap': min_gaps[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/min-gap/<game_type>')
+def get_min_gap(game_type):
+    """Return minimum adjacent gap distribution & non-consecutive spacing vs exact combinatorial odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_min_gap_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

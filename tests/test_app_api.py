@@ -1806,6 +1806,84 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMaxGapBalancedBacktest', insights_js)
         self.assertIn('/api/max-gap/', insights_js)
 
+    def test_min_gap_endpoint_computes_exact_odds_and_ui_wiring(self):
+        import math
+
+        self.assertEqual(self.client.get('/api/min-gap/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/min-gap/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/min-gap/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/min-gap/mega645').status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 10, 20, 30, 40]},
+                    {'draw_id': '002', 'numbers': [2, 5, 11, 20, 29, 38]},
+                    {'draw_id': '003', 'numbers': [3, 6, 9, 15, 22, 30]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/min-gap/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_gap'], 1)
+                self.assertEqual(data['max_possible_gap'], 8)
+                self.assertAlmostEqual(data['mean_min_gap'], round((1 + 3 + 3) / 3, 4), places=4)
+                self.assertEqual(data['median_min_gap'], 3.0)
+                self.assertEqual(data['mode_min_gap'], 3)
+                self.assertEqual(data['no_consecutive_draws'], 2)
+                self.assertAlmostEqual(data['no_consecutive_pct'], round((2 / 3) * 100.0, 2), places=2)
+                self.assertAlmostEqual(
+                    data['theoretical_no_consecutive_pct'],
+                    round((math.comb(40, 6) / math.comb(45, 6)) * 100.0, 2),
+                    places=2,
+                )
+                self.assertEqual(data['well_spaced_ge_3_draws'], 2)
+                self.assertAlmostEqual(
+                    data['theoretical_well_spaced_ge_3_pct'],
+                    round((math.comb(35, 6) / math.comb(45, 6)) * 100.0, 2),
+                    places=2,
+                )
+                self.assertEqual(data['latest_min_gap'], 3)
+                self.assertEqual(data['latest_draw'], [3, 6, 9, 15, 22, 30])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                gap3_row = next(r for r in data['distribution'] if r['gap'] == 3)
+                self.assertEqual(gap3_row['draws'], 2)
+
+                limited = self.client.get('/api/min-gap/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_min_gap'], 3.0)
+                self.assertEqual(lim_data['no_consecutive_draws'], 2)
+
+        for game, pool, drawn, expected_max in [('power655', 55, 6, 10), ('keno', 80, 20, 4)]:
+            live_res = self.client.get(f'/api/min-gap/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['max_possible_gap'], expected_max)
+                self.assertAlmostEqual(
+                    live_data['theoretical_no_consecutive_pct'],
+                    round((math.comb(pool - (drawn - 1), drawn) / math.comb(pool, drawn)) * 100.0, 2),
+                    places=2,
+                )
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMinGapSpacedBacktest"', index_html)
+        self.assertIn('btnMinGapSpacedBacktest', insights_js)
+        self.assertIn('/api/min-gap/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

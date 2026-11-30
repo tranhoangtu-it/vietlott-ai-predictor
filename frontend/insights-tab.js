@@ -1187,6 +1187,53 @@ function initTicketBacktester() {
         });
     }
 
+    const btnMinGapSpaced = document.getElementById('btnMinGapSpacedBacktest');
+    if (btnMinGapSpaced) {
+        btnMinGapSpaced.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const maxPossible = Math.max(1, Math.floor((spec.pool - 1) / Math.max(1, spec.pick - 1)));
+            let targetMinGap = Math.min(maxPossible, 2);
+            try {
+                const res = await fetchJSON(`/api/min-gap/${encodeURIComponent(game)}?limit=500`);
+                const cand = Number.isInteger(res?.mode_min_gap) && res.mode_min_gap >= 2
+                    ? Number(res.mode_min_gap)
+                    : Math.round(Number(res?.expected_min_gap || 2));
+                if (Number.isFinite(cand) && cand >= 2) {
+                    targetMinGap = Math.min(maxPossible, cand);
+                }
+            } catch (_) {
+                // Static deployment fallback uses non-consecutive min_gap >= 2.
+            }
+
+            const start = Math.max(2, Math.min(spec.pool - (spec.pick - 1) * targetMinGap, 4));
+            const endTarget = Math.min(spec.pool - 2, spec.pool - Math.max(2, Math.floor(spec.pool / 15)));
+            const remainingGaps = Math.max(1, spec.pick - 2);
+            const totalSpan = Math.max((spec.pick - 1) * targetMinGap, endTarget - start);
+            const restSpan = Math.max(remainingGaps * targetMinGap, totalSpan - targetMinGap);
+            const baseStep = Math.max(targetMinGap, Math.floor(restSpan / remainingGaps));
+            const picked = [start];
+            let cur = start + targetMinGap;
+            if (cur <= spec.pool) picked.push(cur);
+            for (let i = 0; i < spec.pick - 2; i++) {
+                cur += baseStep;
+                if (cur <= spec.pool && !picked.includes(cur)) {
+                    picked.push(cur);
+                }
+            }
+            const selected = new Set(picked);
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                const ok = [...selected].every((v) => Math.abs(v - n) >= targetMinGap);
+                if (ok) selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
