@@ -4128,6 +4128,132 @@ def get_interior_span(game_type):
     return jsonify(payload)
 
 
+def _compute_second_extremes_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute second-extremes sum X_(2) + X_(k-1) distribution vs exact combinatorial symmetry."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+
+    if drawn < 4:
+        sums = [d[0] + d[-1] for d in draws]
+        min_possible = (drawn + 1) if drawn >= 2 else 2
+        max_possible = (2 * pool - drawn + 1) if drawn >= 2 else 2 * pool
+        expected_sum = round(float(pool + 1), 4)
+        ways_by_sum = {}
+        for s in range(min_possible, max_possible + 1):
+            if drawn < 2:
+                ways_by_sum[s] = 1 if s % 2 == 0 and 1 <= s // 2 <= pool else 0
+            else:
+                lo_a = max(1, s - pool)
+                hi_a = (s - drawn + 1) // 2
+                ways_by_sum[s] = sum(math.comb(s - 2 * a - 1, drawn - 2) for a in range(lo_a, hi_a + 1))
+    else:
+        sums = [d[1] + d[-2] for d in draws]
+        min_possible = drawn + 1
+        max_possible = 2 * pool - drawn + 1
+        expected_sum = round(float(pool + 1), 4)
+        ways_by_sum = {}
+        for s in range(min_possible, max_possible + 1):
+            lo_a = max(2, s - pool + 1)
+            hi_a = (s - drawn + 3) // 2
+            ways_by_sum[s] = sum(
+                (a - 1) * (pool - s + a) * math.comb(s - 2 * a - 1, drawn - 4)
+                for a in range(lo_a, hi_a + 1)
+            )
+
+    sum_counts: dict[int, int] = {}
+    for val in sums:
+        sum_counts[val] = sum_counts.get(val, 0) + 1
+
+    sorted_sums = sorted(sums)
+    mid = total_draws // 2
+    median_sum = (
+        float(sorted_sums[mid])
+        if total_draws % 2 == 1
+        else round((sorted_sums[mid - 1] + sorted_sums[mid]) / 2.0, 2)
+    )
+    mode_sum = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (sum_counts.get(v, 0), -abs(v - expected_sum), -v),
+    )
+
+    midpoint = pool + 1
+    below_midpoint = sum(1 for v in sums if v < midpoint)
+    at_midpoint = sum(1 for v in sums if v == midpoint)
+    above_midpoint = sum(1 for v in sums if v > midpoint)
+
+    center = round(expected_sum)
+    margin = max(3, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    theo_probs = {
+        s: (ways_by_sum.get(s, 0) / total_combos if total_combos > 0 else 0.0)
+        for s in range(min_possible, max_possible + 1)
+    }
+
+    balanced_draws = sum(1 for v in sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = sum_counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'second_extremes_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'symmetry_midpoint': midpoint,
+        'mean_second_extremes_sum': round(sum(sums) / total_draws, 4),
+        'expected_second_extremes_sum': expected_sum,
+        'median_second_extremes_sum': median_sum,
+        'mode_second_extremes_sum': mode_sum,
+        'below_midpoint_draws': below_midpoint,
+        'at_midpoint_draws': at_midpoint,
+        'above_midpoint_draws': above_midpoint,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_second_extremes_sum': sums[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/second-extremes/<game_type>')
+def get_second_extremes(game_type):
+    """Return second-extremes sum X_(2) + X_(k-1) distribution vs exact combinatorial symmetry."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_second_extremes_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

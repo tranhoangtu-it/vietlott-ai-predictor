@@ -1689,6 +1689,61 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnSecondExtremes = document.getElementById('btnSecondExtremesBacktest');
+    if (btnSecondExtremes) {
+        btnSecondExtremes.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minSum = spec.pick + 1;
+            const maxSum = 2 * spec.pool - spec.pick + 1;
+            let targetSum = Math.max(minSum, Math.min(maxSum, spec.pool + 1));
+            try {
+                const res = await fetchJSON(`/api/second-extremes/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minSum && mid <= maxSum) {
+                            targetSum = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_second_extremes_sum)) {
+                        const rounded = Math.round(Number(res.expected_second_extremes_sum));
+                        if (rounded >= minSum && rounded <= maxSum) {
+                            targetSum = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[X_(2) + X_(k-1)] = N + 1.
+            }
+
+            const midNeed = Math.max(0, spec.pick - 4);
+            let diff = Math.max(midNeed + 1, Math.round((spec.pool - 2) * 0.45));
+            if ((targetSum - diff) % 2 !== 0) diff += 1;
+            const maxFeasibleDiff = Math.min(targetSum - 4, 2 * (spec.pool - 1) - targetSum);
+            if (diff > maxFeasibleDiff) {
+                diff = maxFeasibleDiff - ((targetSum - maxFeasibleDiff) % 2);
+            }
+            const x2 = Math.max(2, Math.floor((targetSum - diff) / 2));
+            const xkMinus1 = Math.min(spec.pool - 1, targetSum - x2);
+            const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
+            const xk = Math.min(spec.pool, Math.max(xkMinus1 + 1, Math.round((xkMinus1 + spec.pool) / 2)));
+
+            const selected = new Set([x1, x2, xkMinus1, xk]);
+            for (let i = 1; i <= midNeed; i++) {
+                const cand = Math.round(x2 + ((xkMinus1 - x2) * i) / (midNeed + 1));
+                if (cand > x2 && cand < xkMinus1) selected.add(cand);
+            }
+            for (let n = x2 + 1; n < xkMinus1 && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
