@@ -3890,6 +3890,135 @@ def get_quartile_sum(game_type):
     return jsonify(payload)
 
 
+def _compute_trimmed_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute interior trimmed-sum (excluding min & max) distribution vs exact combinatorial DP odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    interior_count = max(1, drawn - 2) if drawn >= 3 else max(1, drawn)
+
+    if drawn < 3:
+        sums = [sum(d) for d in draws]
+        min_possible = drawn * (drawn + 1) // 2
+        max_possible = drawn * (2 * pool - drawn + 1) // 2
+    else:
+        sums = [sum(d[1:-1]) for d in draws]
+        min_possible = interior_count * (interior_count + 3) // 2
+        max_possible = interior_count * (2 * pool - interior_count - 1) // 2
+
+    sum_counts: dict[int, int] = {}
+    for val in sums:
+        sum_counts[val] = sum_counts.get(val, 0) + 1
+
+    sorted_sums = sorted(sums)
+    mid = total_draws // 2
+    median_sum = (
+        float(sorted_sums[mid])
+        if total_draws % 2 == 1
+        else round((sorted_sums[mid - 1] + sorted_sums[mid]) / 2.0, 2)
+    )
+    expected_sum = round((interior_count * (pool + 1)) / 2.0, 4)
+    mode_sum = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (sum_counts.get(v, 0), -abs(v - expected_sum), -v),
+    )
+
+    center = round(expected_sum)
+    margin = max(6, round(interior_count * pool * 0.08))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    ways_by_sum: dict[int, int] = {}
+    if total_combos > 0:
+        if drawn < 3:
+            ways_by_sum[sum(range(1, drawn + 1))] = total_combos
+        elif interior_count == 1:
+            for u in range(2, pool):
+                ways_by_sum[u] = (u - 1) * (pool - u)
+        else:
+            dp: list[dict[int, int]] = [{} for _ in range(interior_count)]
+            for x in range(2, pool):
+                prev_layer = dp[interior_count - 1]
+                tail_choices = pool - x
+                if prev_layer and tail_choices > 0:
+                    for s, ways in prev_layer.items():
+                        new_s = s + x
+                        ways_by_sum[new_s] = ways_by_sum.get(new_s, 0) + ways * tail_choices
+
+                for cnt in range(interior_count - 2, 0, -1):
+                    src = dp[cnt]
+                    dst = dp[cnt + 1]
+                    for s, ways in src.items():
+                        new_s = s + x
+                        dst[new_s] = dst.get(new_s, 0) + ways
+
+                if x <= pool - interior_count:
+                    dp[1][x] = dp[1].get(x, 0) + (x - 1)
+
+    theo_probs = {
+        s: (ways_by_sum.get(s, 0) / total_combos if total_combos > 0 else 0.0)
+        for s in range(min_possible, max_possible + 1)
+    }
+
+    balanced_draws = sum(1 for v in sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = sum_counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'trimmed_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'interior_count': interior_count,
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'mean_trimmed_sum': round(sum(sums) / total_draws, 4),
+        'expected_trimmed_sum': expected_sum,
+        'median_trimmed_sum': median_sum,
+        'mode_trimmed_sum': mode_sum,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_trimmed_sum': sums[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/trimmed-sum/<game_type>')
+def get_trimmed_sum(game_type):
+    """Return interior trimmed-sum distribution (excluding min & max) vs exact combinatorial DP odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_trimmed_sum_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

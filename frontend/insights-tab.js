@@ -1540,7 +1540,102 @@ function initTicketBacktester() {
         });
     }
 
-    const btnProfile = document.getElementById('btnProfileTicket');
+    const btnTrimmedSum = document.getElementById('btnTrimmedSumBacktest');
+    if (btnTrimmedSum) {
+        btnTrimmedSum.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const interiorCount = Math.max(1, spec.pick - 2);
+            const minPossible = (interiorCount * (interiorCount + 3)) / 2;
+            const maxPossible = (interiorCount * (2 * spec.pool - interiorCount - 1)) / 2;
+            let targetSum = Math.max(
+                minPossible,
+                Math.min(maxPossible, Math.round((interiorCount * (spec.pool + 1)) / 2)),
+            );
+            try {
+                const res = await fetchJSON(`/api/trimmed-sum/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minPossible && mid <= maxPossible) {
+                            targetSum = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_trimmed_sum)) {
+                        const rounded = Math.round(Number(res.expected_trimmed_sum));
+                        if (rounded >= minPossible && rounded <= maxPossible) {
+                            targetSum = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[sum(interior)].
+            }
+
+            let minBall = Math.max(1, Math.round((spec.pool + 1) / (spec.pick + 1)));
+            let maxBall = Math.min(spec.pool, Math.round((spec.pick * (spec.pool + 1)) / (spec.pick + 1)));
+            while (maxBall - minBall < spec.pick - 1) {
+                if (minBall > 1) minBall -= 1;
+                if (maxBall - minBall < spec.pick - 1 && maxBall < spec.pool) maxBall += 1;
+            }
+
+            const interior = [];
+            for (let i = 1; i <= interiorCount; i++) {
+                interior.push(Math.round(minBall + ((maxBall - minBall) * i) / (interiorCount + 1)));
+            }
+            for (let i = 0; i < interior.length; i++) {
+                const lowBound = i === 0 ? minBall + 1 : interior[i - 1] + 1;
+                if (interior[i] < lowBound) interior[i] = lowBound;
+            }
+            for (let i = interior.length - 1; i >= 0; i--) {
+                const highBound = i === interior.length - 1 ? maxBall - 1 : interior[i + 1] - 1;
+                if (interior[i] > highBound) interior[i] = highBound;
+            }
+
+            let currentSum = interior.reduce((a, b) => a + b, 0);
+            let guard = 0;
+            while (currentSum !== targetSum && guard < 400) {
+                guard += 1;
+                let moved = false;
+                if (currentSum < targetSum) {
+                    for (let i = interior.length - 1; i >= 0; i--) {
+                        const ceiling = i === interior.length - 1 ? maxBall - 1 : interior[i + 1] - 1;
+                        if (interior[i] < ceiling) {
+                            interior[i] += 1;
+                            currentSum += 1;
+                            moved = true;
+                            if (currentSum === targetSum) break;
+                        }
+                    }
+                    if (!moved && maxBall < spec.pool) {
+                        maxBall += 1;
+                        moved = true;
+                    }
+                } else {
+                    for (let i = 0; i < interior.length; i++) {
+                        const floor = i === 0 ? minBall + 1 : interior[i - 1] + 1;
+                        if (interior[i] > floor) {
+                            interior[i] -= 1;
+                            currentSum -= 1;
+                            moved = true;
+                            if (currentSum === targetSum) break;
+                        }
+                    }
+                    if (!moved && minBall > 1) {
+                        minBall -= 1;
+                        moved = true;
+                    }
+                }
+                if (!moved) break;
+            }
+
+            const selected = new Set([minBall, ...interior, maxBall]);
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
