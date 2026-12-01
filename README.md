@@ -101,6 +101,7 @@ python -m unittest discover tests
 | `GET /api/extremes-sum/<game_type>` | Order-statistic extremes sum (`min + max`) symmetry distribution, balanced band & exact combinatorial odds (`?limit=`) |
 | `GET /api/quartile-sum/<game_type>` | Order-statistic quartile sum (`Q1 + Q3`) distribution, balanced band & exact combinatorial odds (`?limit=`) |
 | `GET /api/trimmed-sum/<game_type>` | Interior trimmed-sum (excluding min & max) distribution, balanced band & exact weighted-DP odds (`?limit=`) |
+| `GET /api/interior-span/<game_type>` | Interior order-statistic span (`X_(k-1) - X_(2)`) distribution, balanced band & exact combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

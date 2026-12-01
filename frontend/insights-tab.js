@@ -1636,6 +1636,59 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnInteriorSpan = document.getElementById('btnInteriorSpanBacktest');
+    if (btnInteriorSpan) {
+        btnInteriorSpan.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minSpan = Math.max(1, spec.pick - 3);
+            const maxSpan = Math.max(minSpan, spec.pool - 3);
+            let targetSpan = Math.max(
+                minSpan,
+                Math.min(maxSpan, Math.round(((spec.pick - 3) * (spec.pool + 1)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/interior-span/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minSpan && mid <= maxSpan) {
+                            targetSpan = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_interior_span)) {
+                        const rounded = Math.round(Number(res.expected_interior_span));
+                        if (rounded >= minSpan && rounded <= maxSpan) {
+                            targetSpan = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[X_(k-1) - X_(2)].
+            }
+
+            const maxX2 = Math.max(2, spec.pool - 1 - targetSpan);
+            const x2 = Math.max(2, Math.min(maxX2, Math.round((spec.pool + 1 - targetSpan) / 2)));
+            const xkMinus1 = Math.min(spec.pool - 1, x2 + targetSpan);
+            const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
+            const xk = Math.min(spec.pool, Math.max(xkMinus1 + 1, Math.round((xkMinus1 + spec.pool) / 2)));
+
+            const selected = new Set([x1, x2, xkMinus1, xk]);
+            const midNeed = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= midNeed; i++) {
+                const cand = Math.round(x2 + ((xkMinus1 - x2) * i) / (midNeed + 1));
+                if (cand > x2 && cand < xkMinus1) selected.add(cand);
+            }
+            for (let n = x2 + 1; n < xkMinus1 && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
