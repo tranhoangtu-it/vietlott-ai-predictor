@@ -4374,6 +4374,115 @@ def get_outer_gaps(game_type):
     return jsonify(payload)
 
 
+def _compute_edge_clearance_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute edge clearance C = min(X_(1) - 1, N - X_(k)) vs exact telescoping combinatorial odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    clearances = [min(d[0] - 1, pool - d[-1]) for d in draws]
+    min_possible = 0
+    max_possible = max(0, (pool - drawn) // 2)
+
+    ways_by_clearance = {}
+    for c in range(min_possible, max_possible + 1):
+        ge_cur = math.comb(pool - 2 * c, drawn) if pool - 2 * c >= drawn else 0
+        ge_next = math.comb(pool - 2 * (c + 1), drawn) if pool - 2 * (c + 1) >= drawn else 0
+        ways_by_clearance[c] = ge_cur - ge_next
+
+    theo_probs = {
+        c: (ways_by_clearance.get(c, 0) / total_combos if total_combos > 0 else 0.0)
+        for c in range(min_possible, max_possible + 1)
+    }
+    expected_clearance = round(
+        sum(c * theo_probs[c] for c in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in clearances:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(clearances)
+    mid = total_draws // 2
+    median_clearance = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_clearance = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_clearance), -v),
+    )
+
+    wall_touch_draws = sum(1 for v in clearances if v == 0)
+    wall_touch_pct = round((wall_touch_draws / total_draws) * 100.0, 2)
+    theoretical_wall_touch_pct = round(theo_probs.get(0, 0.0) * 100.0, 2)
+
+    center = round(expected_clearance)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in clearances if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = clearances[-10:]
+
+    distribution = []
+    for c in range(min_possible, max_possible + 1):
+        emp_count = counts.get(c, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[c] * 100.0, 2)
+        distribution.append({
+            'edge_clearance': c,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_clearance': min_possible,
+        'max_possible_clearance': max_possible,
+        'mean_edge_clearance': round(sum(clearances) / total_draws, 4),
+        'expected_edge_clearance': expected_clearance,
+        'median_edge_clearance': median_clearance,
+        'mode_edge_clearance': mode_clearance,
+        'wall_touch_draws': wall_touch_draws,
+        'wall_touch_pct': wall_touch_pct,
+        'theoretical_wall_touch_pct': theoretical_wall_touch_pct,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_clearance': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_edge_clearance': clearances[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/edge-clearance/<game_type>')
+def get_edge_clearance(game_type):
+    """Return edge clearance min(X_(1)-1, N-X_(k)) distribution vs exact telescoping odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_edge_clearance_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

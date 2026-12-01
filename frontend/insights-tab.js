@@ -1807,6 +1807,53 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnEdgeClearance = document.getElementById('btnEdgeClearanceBacktest');
+    if (btnEdgeClearance) {
+        btnEdgeClearance.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minClearance = 0;
+            const maxClearance = Math.max(0, Math.floor((spec.pool - spec.pick) / 2));
+            let targetClearance = Math.max(
+                minClearance,
+                Math.min(maxClearance, Math.max(1, Math.round((spec.pool - spec.pick) / (spec.pick + 1)))),
+            );
+            try {
+                const res = await fetchJSON(`/api/edge-clearance/${encodeURIComponent(game)}?limit=500`);
+                if (Number.isFinite(res?.expected_edge_clearance)) {
+                    const rounded = Math.round(Number(res.expected_edge_clearance));
+                    if (rounded >= minClearance && rounded <= maxClearance) {
+                        targetClearance = rounded;
+                    }
+                } else if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minClearance && mid <= maxClearance) {
+                        targetClearance = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses expected edge clearance estimate.
+            }
+
+            const x1 = Math.max(1, 1 + targetClearance);
+            const xk = Math.min(spec.pool, spec.pool - targetClearance);
+            const selected = new Set([x1, xk]);
+            const interiorCount = Math.max(0, spec.pick - 2);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x1 + ((xk - x1) * i) / (interiorCount + 1));
+                if (cand > x1 && cand < xk) selected.add(cand);
+            }
+            for (let n = x1 + 1; n < xk && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
