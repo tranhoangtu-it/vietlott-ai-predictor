@@ -1744,6 +1744,69 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnOuterGaps = document.getElementById('btnOuterGapsBacktest');
+    if (btnOuterGaps) {
+        btnOuterGaps.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minWingSum = 2;
+            const maxWingSum = Math.max(2, spec.pool - spec.pick + 2);
+            let targetWingSum = Math.max(
+                minWingSum,
+                Math.min(maxWingSum, Math.round((2 * (spec.pool + 1)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/outer-gaps/${encodeURIComponent(game)}?limit=500`);
+                if (Number.isFinite(res?.expected_outer_gaps_sum)) {
+                    const rounded = Math.round(Number(res.expected_outer_gaps_sum));
+                    if (rounded >= minWingSum && rounded <= maxWingSum) {
+                        targetWingSum = rounded;
+                    }
+                } else if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minWingSum && mid <= maxWingSum) {
+                        targetWingSum = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[(X_(2)-X_(1)) + (X_(k)-X_(k-1))] = 2(N+1)/(k+1).
+            }
+
+            let x1 = Math.max(1, Math.round((spec.pool + 1) / (spec.pick + 1)));
+            let xk = Math.min(spec.pool, spec.pool + 1 - x1);
+            if (xk - x1 < targetWingSum + Math.max(1, spec.pick - 3)) {
+                x1 = 1;
+                xk = spec.pool;
+            }
+            const leftGap = Math.max(1, Math.floor(targetWingSum / 2));
+            const rightGap = Math.max(1, targetWingSum - leftGap);
+            let x2 = x1 + leftGap;
+            let xkMinus1 = xk - rightGap;
+            const minInteriorSpan = Math.max(1, spec.pick - 3);
+            if (xkMinus1 - x2 < minInteriorSpan) {
+                const deficit = minInteriorSpan - (xkMinus1 - x2);
+                const shiftLeft = Math.min(Math.max(0, x2 - x1 - 1), Math.ceil(deficit / 2));
+                x2 -= shiftLeft;
+                xkMinus1 += Math.max(0, deficit - shiftLeft);
+            }
+
+            const selected = new Set([x1, x2, xkMinus1, xk]);
+            const midNeed = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= midNeed; i++) {
+                const cand = Math.round(x2 + ((xkMinus1 - x2) * i) / (midNeed + 1));
+                if (cand > x2 && cand < xkMinus1) selected.add(cand);
+            }
+            for (let n = x2 + 1; n < xkMinus1 && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

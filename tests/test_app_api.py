@@ -2384,6 +2384,68 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnSecondExtremesBacktest', insights_js)
         self.assertIn('/api/second-extremes/', insights_js)
 
+    def test_outer_gaps_endpoint_computes_exact_combinatorial_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/outer-gaps/invalid999')
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_limit = self.client.get('/api/outer-gaps/mega645?limit=0')
+        self.assertEqual(bad_limit.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/outer-gaps/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 18, 25, 44, 45]},
+                    {'draw_id': '002', 'numbers': [3, 10, 19, 27, 36, 42]},
+                    {'draw_id': '003', 'numbers': [2, 11, 20, 28, 35, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/outer-gaps/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_sum'], 2)
+                self.assertEqual(data['max_possible_sum'], 41)
+                self.assertEqual(data['expected_outer_gaps_sum'], 13.1429)
+                self.assertAlmostEqual(data['mean_outer_gaps_sum'], 11.0, places=4)
+                self.assertEqual(data['median_outer_gaps_sum'], 13.0)
+                self.assertEqual(data['tight_wings_draws'], 1)
+                self.assertEqual(data['tight_wings_pct'], 33.33)
+                self.assertEqual(data['theoretical_tight_wings_pct'], 1.52)
+                self.assertEqual(data['latest_outer_gaps_sum'], 18)
+                self.assertEqual(data['latest_draw'], [2, 11, 20, 28, 35, 44])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+
+                limited = self.client.get('/api/outer-gaps/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_outer_gaps_sum'], 15.5)
+
+        for game, exp_min, exp_max, exp_mean in [('power655', 2, 51, 16.0), ('keno', 2, 62, 7.7143)]:
+            live_res = self.client.get(f'/api/outer-gaps/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_sum'], exp_min)
+                self.assertEqual(live_data['max_possible_sum'], exp_max)
+                self.assertEqual(live_data['expected_outer_gaps_sum'], exp_mean)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnOuterGapsBacktest"', index_html)
+        self.assertIn('btnOuterGapsBacktest', insights_js)
+        self.assertIn('/api/outer-gaps/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
