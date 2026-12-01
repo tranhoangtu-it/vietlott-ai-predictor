@@ -1468,6 +1468,78 @@ function initTicketBacktester() {
         });
     }
 
+    const btnQuartileSum = document.getElementById('btnQuartileSumBacktest');
+    if (btnQuartileSum) {
+        btnQuartileSum.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const q1Slot = Math.max(1, Math.floor((spec.pick + 3) / 4));
+            const q3Slot = Math.min(spec.pick, Math.max(q1Slot + 1, Math.floor((3 * spec.pick + 2) / 4)));
+            const minSum = q1Slot + q3Slot;
+            const maxSum = 2 * (spec.pool - spec.pick) + minSum;
+            let targetSum = Math.max(
+                minSum,
+                Math.min(maxSum, Math.round(((q1Slot + q3Slot) * (spec.pool + 1)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/quartile-sum/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minSum && mid <= maxSum) {
+                            targetSum = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_quartile_sum)) {
+                        const rounded = Math.round(Number(res.expected_quartile_sum));
+                        if (rounded >= minSum && rounded <= maxSum) {
+                            targetSum = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[Q1 + Q3].
+            }
+
+            const aMin = Math.max(q1Slot, targetSum - (spec.pool - spec.pick + q3Slot));
+            const aMax = Math.max(aMin, Math.floor((targetSum - (q3Slot - q1Slot)) / 2));
+            const expectedQ1 = Math.round((q1Slot * (spec.pool + 1)) / (spec.pick + 1));
+            const q1Val = Math.max(aMin, Math.min(aMax, expectedQ1));
+            const q3Val = targetSum - q1Val;
+
+            const lowerCount = q1Slot - 1;
+            const midCount = q3Slot - q1Slot - 1;
+            const upperCount = spec.pick - q3Slot;
+            const selected = new Set([q1Val, q3Val]);
+
+            for (let i = 1; i <= lowerCount; i++) {
+                const cand = Math.round((q1Val * i) / (lowerCount + 1));
+                if (cand >= 1 && cand < q1Val) selected.add(cand);
+            }
+            for (let n = q1Val - 1; n >= 1 && selected.size < lowerCount + 2; n--) {
+                selected.add(n);
+            }
+            for (let i = 1; i <= midCount; i++) {
+                const cand = Math.round(q1Val + ((q3Val - q1Val) * i) / (midCount + 1));
+                if (cand > q1Val && cand < q3Val) selected.add(cand);
+            }
+            for (let n = q1Val + 1; n < q3Val && selected.size < lowerCount + midCount + 2; n++) {
+                selected.add(n);
+            }
+            for (let i = 1; i <= upperCount; i++) {
+                const cand = Math.round(q3Val + ((spec.pool - q3Val + 1) * i) / (upperCount + 1));
+                if (cand > q3Val && cand <= spec.pool) selected.add(cand);
+            }
+            for (let n = q3Val + 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());

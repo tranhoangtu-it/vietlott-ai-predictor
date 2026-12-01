@@ -3790,6 +3790,106 @@ def get_extremes_sum(game_type):
     return jsonify(payload)
 
 
+def _compute_quartile_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute empirical & exact combinatorial quartile-sum (X_(q1) + X_(q3)) statistics."""
+    q1_slot = max(1, (drawn + 3) // 4)
+    q3_slot = min(drawn, max(q1_slot + 1, (3 * drawn + 2) // 4))
+    min_possible = q1_slot + q3_slot
+    max_possible = 2 * (pool - drawn) + q1_slot + q3_slot
+    total_draws = len(draws)
+
+    sums = [d[q1_slot - 1] + d[q3_slot - 1] for d in draws]
+    sorted_sums = sorted(sums)
+    sum_counts = Counter(sums)
+
+    mid = total_draws // 2
+    median_sum = (
+        float(sorted_sums[mid])
+        if total_draws % 2 == 1
+        else round((sorted_sums[mid - 1] + sorted_sums[mid]) / 2.0, 2)
+    )
+    mode_sum = max(sorted(sum_counts), key=lambda v: sum_counts[v])
+    expected_sum = round(((q1_slot + q3_slot) * (pool + 1)) / (drawn + 1), 4)
+    margin = max(3, pool // 10)
+    band_low = max(min_possible, round(expected_sum) - margin)
+    band_high = min(max_possible, round(expected_sum) + margin)
+
+    total_combos = math.comb(pool, drawn)
+    mid_gap_need = q3_slot - q1_slot - 1
+    tail_need = drawn - q3_slot
+    theo_probs = {}
+    for s in range(min_possible, max_possible + 1):
+        a_min = max(q1_slot, s - (pool - drawn + q3_slot))
+        a_max = (s - (q3_slot - q1_slot)) // 2
+        ways = sum(
+            math.comb(a - 1, q1_slot - 1)
+            * math.comb(s - 2 * a - 1, mid_gap_need)
+            * math.comb(pool - (s - a), tail_need)
+            for a in range(a_min, a_max + 1)
+        )
+        theo_probs[s] = ways / total_combos
+
+    balanced_draws = sum(1 for v in sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = sum_counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'quartile_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'q1_slot': q1_slot,
+        'q3_slot': q3_slot,
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'mean_quartile_sum': round(sum(sums) / total_draws, 4),
+        'expected_quartile_sum': expected_sum,
+        'median_quartile_sum': median_sum,
+        'mode_quartile_sum': mode_sum,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_quartile_sum': sums[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/quartile-sum/<game_type>')
+def get_quartile_sum(game_type):
+    """Return order-statistic quartile sum (Q1 + Q3) distribution vs exact joint odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_quartile_sum_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

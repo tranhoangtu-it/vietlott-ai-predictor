@@ -99,6 +99,7 @@ python -m unittest discover tests
 | `GET /api/median-ball/<game_type>` | Order-statistic middle/slot ball distribution, central band & exact hypergeometric odds (`?slot=`, `?limit=`) |
 | `GET /api/interquartile/<game_type>` | Order-statistic interquartile spread (`Q3 - Q1`) distribution, balanced band & exact combinatorial odds (`?limit=`) |
 | `GET /api/extremes-sum/<game_type>` | Order-statistic extremes sum (`min + max`) symmetry distribution, balanced band & exact combinatorial odds (`?limit=`) |
+| `GET /api/quartile-sum/<game_type>` | Order-statistic quartile sum (`Q1 + Q3`) distribution, balanced band & exact combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
