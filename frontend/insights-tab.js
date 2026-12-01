@@ -1854,6 +1854,60 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnCenterAsymmetry = document.getElementById('btnCenterAsymmetryBacktest');
+    if (btnCenterAsymmetry) {
+        btnCenterAsymmetry.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minAsym = 0;
+            const maxAsym = Math.max(0, spec.pool - spec.pick);
+            let targetAsym = Math.max(
+                minAsym,
+                Math.min(maxAsym, Math.round((spec.pool + 1) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/center-asymmetry/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_center_asymmetry)) {
+                    const rounded = Math.round(Number(res.expected_center_asymmetry));
+                    if (rounded >= minAsym && rounded <= maxAsym) {
+                        targetAsym = rounded;
+                    }
+                } else if (
+                    spec.pick === spec.drawn &&
+                    Array.isArray(res?.balanced_band) &&
+                    res.balanced_band.length === 2
+                ) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minAsym && mid <= maxAsym) {
+                        targetAsym = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses expected center-asymmetry estimate.
+            }
+
+            const targetSum = spec.pool + 1 + targetAsym;
+            const minX1 = Math.max(1, targetSum - spec.pool);
+            const maxX1 = Math.max(minX1, Math.floor((targetSum - (spec.pick - 1)) / 2));
+            const x1 = Math.min(maxX1, minX1 + Math.floor((maxX1 - minX1) * 0.2));
+            const xk = Math.min(spec.pool, targetSum - x1);
+            const selected = new Set([x1, xk]);
+            const interiorCount = Math.max(0, spec.pick - 2);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x1 + ((xk - x1) * i) / (interiorCount + 1));
+                if (cand > x1 && cand < xk) selected.add(cand);
+            }
+            for (let n = x1 + 1; n < xk && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

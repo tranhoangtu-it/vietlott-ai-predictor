@@ -105,6 +105,7 @@ python -m unittest discover tests
 | `GET /api/second-extremes/<game_type>` | Order-statistic second-extremes sum (`X_(2) + X_(k-1)`) reflection-symmetry distribution & exact combinatorial odds (`?limit=`) |
 | `GET /api/outer-gaps/<game_type>` | Outer boundary gaps sum (`(X_(2) - X_(1)) + (X_(k) - X_(k-1))`) distribution, tight-wings rate & exact combinatorial odds (`?limit=`) |
 | `GET /api/edge-clearance/<game_type>` | Edge clearance (`min(X_(1) - 1, N - X_(k))`) distribution, wall-touch rate & exact telescoping combinatorial odds (`?limit=`) |
+| `GET /api/center-asymmetry/<game_type>` | Center asymmetry (`|X_(1) + X_(k) - (N + 1)|`) distribution, perfect-symmetry rate & exact order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

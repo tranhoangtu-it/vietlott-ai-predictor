@@ -2508,6 +2508,72 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnEdgeClearanceBacktest', insights_js)
         self.assertIn('/api/edge-clearance/', insights_js)
 
+    def test_center_asymmetry_endpoint_computes_exact_order_statistic_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/center-asymmetry/invalid999')
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_limit = self.client.get('/api/center-asymmetry/mega645?limit=0')
+        self.assertEqual(bad_limit.status_code, 400)
+
+        too_big = self.client.get('/api/center-asymmetry/mega645?limit=5001')
+        self.assertEqual(too_big.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/center-asymmetry/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                # For N=45, midpoint=46:
+                # [1..45] -> |46-46|=0; [4..44] -> |48-46|=2; [7..43] -> |50-46|=4
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 9, 18, 25, 34, 45]},
+                    {'draw_id': '002', 'numbers': [4, 11, 20, 28, 36, 44]},
+                    {'draw_id': '003', 'numbers': [7, 14, 22, 30, 35, 43]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/center-asymmetry/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_asymmetry'], 0)
+                self.assertEqual(data['max_possible_asymmetry'], 39)
+                self.assertEqual(data['symmetry_midpoint'], 46)
+                self.assertAlmostEqual(data['mean_center_asymmetry'], 2.0, places=4)
+                self.assertEqual(data['median_center_asymmetry'], 2.0)
+                self.assertEqual(data['perfect_symmetry_draws'], 1)
+                self.assertEqual(data['perfect_symmetry_pct'], 33.33)
+                self.assertEqual(data['latest_center_asymmetry'], 4)
+                self.assertEqual(data['latest_draw'], [7, 14, 22, 30, 35, 43])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+
+                limited = self.client.get('/api/center-asymmetry/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_center_asymmetry'], 3.0, places=4)
+
+        for game, exp_max, exp_mid in [('power655', 49, 56), ('keno', 60, 81)]:
+            live_res = self.client.get(f'/api/center-asymmetry/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_asymmetry'], 0)
+                self.assertEqual(live_data['max_possible_asymmetry'], exp_max)
+                self.assertEqual(live_data['symmetry_midpoint'], exp_mid)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnCenterAsymmetryBacktest"', index_html)
+        self.assertIn('btnCenterAsymmetryBacktest', insights_js)
+        self.assertIn('/api/center-asymmetry/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
