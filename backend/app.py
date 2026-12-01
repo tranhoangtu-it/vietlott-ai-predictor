@@ -3608,6 +3608,99 @@ def get_median_ball(game_type):
     return jsonify(payload)
 
 
+def _compute_interquartile_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute empirical & exact combinatorial order-statistic interquartile spread (Q3 - Q1)."""
+    q1_slot = max(1, (drawn + 3) // 4)
+    q3_slot = min(drawn, max(q1_slot + 1, (3 * drawn + 2) // 4))
+    step = q3_slot - q1_slot
+    min_possible = step
+    max_possible = pool - drawn + step
+    total_draws = len(draws)
+
+    iqrs = [d[q3_slot - 1] - d[q1_slot - 1] for d in draws]
+    sorted_iqrs = sorted(iqrs)
+    iqr_counts = Counter(iqrs)
+
+    mid = total_draws // 2
+    median_iqr = (
+        sorted_iqrs[mid]
+        if total_draws % 2 == 1
+        else round((sorted_iqrs[mid - 1] + sorted_iqrs[mid]) / 2.0, 2)
+    )
+    mode_iqr = max(sorted(iqr_counts), key=lambda v: iqr_counts[v])
+    expected_iqr = round((step * (pool + 1)) / (drawn + 1), 4)
+    margin = max(2, pool // 15)
+    band_low = max(min_possible, round(expected_iqr) - margin)
+    band_high = min(max_possible, round(expected_iqr) + margin)
+
+    total_combos = math.comb(pool, drawn)
+    theo_probs = {}
+    for v in range(min_possible, max_possible + 1):
+        ways = math.comb(v - 1, step - 1) * math.comb(pool - v, drawn - step)
+        theo_probs[v] = ways / total_combos
+
+    balanced_draws = sum(1 for v in iqrs if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = iqrs[-10:]
+
+    distribution = []
+    for v in range(min_possible, max_possible + 1):
+        emp_count = iqr_counts.get(v, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[v] * 100.0, 2)
+        distribution.append({
+            'iqr': v,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'q1_slot': q1_slot,
+        'q3_slot': q3_slot,
+        'step': step,
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_iqr': min_possible,
+        'max_possible_iqr': max_possible,
+        'mean_iqr': round(sum(iqrs) / total_draws, 4),
+        'expected_iqr': expected_iqr,
+        'median_iqr': median_iqr,
+        'mode_iqr': mode_iqr,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_iqr': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_iqr': iqrs[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/interquartile/<game_type>')
+def get_interquartile(game_type):
+    """Return order-statistic interquartile spread (Q3 - Q1) distribution vs exact combinatorial odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_interquartile_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
