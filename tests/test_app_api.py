@@ -2081,6 +2081,64 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnIqrBalancedBacktest', insights_js)
         self.assertIn('/api/interquartile/', insights_js)
 
+    def test_extremes_sum_endpoint_computes_exact_combinatorial_symmetry_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/extremes-sum/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/extremes-sum/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/extremes-sum/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/extremes-sum/mega645').status_code, 404)
+
+                # extremes_sum = min + max -> 45, 44, 48
+                draws = [
+                    {'draw_id': '001', 'numbers': [5, 10, 18, 25, 32, 40]},
+                    {'draw_id': '002', 'numbers': [2, 8, 22, 27, 35, 42]},
+                    {'draw_id': '003', 'numbers': [4, 12, 22, 30, 38, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/extremes-sum/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_sum'], 7)
+                self.assertEqual(data['max_possible_sum'], 85)
+                self.assertEqual(data['expected_extremes_sum'], 46.0)
+                self.assertAlmostEqual(data['mean_extremes_sum'], round((45 + 44 + 48) / 3, 4), places=4)
+                self.assertEqual(data['median_extremes_sum'], 45.0)
+                self.assertEqual(data['latest_extremes_sum'], 48)
+                self.assertEqual(data['latest_draw'], [4, 12, 22, 30, 38, 44])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                row44 = next(r for r in data['distribution'] if r['extremes_sum'] == 44)
+                self.assertEqual(row44['draws'], 1)
+
+                limited = self.client.get('/api/extremes-sum/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_extremes_sum'], 46.0)
+
+        for game, exp_mean in [('power655', 56.0), ('keno', 81.0)]:
+            live_res = self.client.get(f'/api/extremes-sum/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['expected_extremes_sum'], exp_mean)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnExtremesSumBacktest"', index_html)
+        self.assertIn('btnExtremesSumBacktest', insights_js)
+        self.assertIn('/api/extremes-sum/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

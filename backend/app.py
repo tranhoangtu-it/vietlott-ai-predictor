@@ -3701,6 +3701,95 @@ def get_interquartile(game_type):
     return jsonify(payload)
 
 
+def _compute_extremes_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute empirical & exact combinatorial extremes-sum (X_(1) + X_(k)) symmetry stats."""
+    min_possible = 1 + drawn
+    max_possible = 2 * pool - drawn + 1
+    total_draws = len(draws)
+
+    sums = [d[0] + d[-1] for d in draws]
+    sorted_sums = sorted(sums)
+    sum_counts = Counter(sums)
+
+    mid = total_draws // 2
+    median_sum = (
+        sorted_sums[mid]
+        if total_draws % 2 == 1
+        else round((sorted_sums[mid - 1] + sorted_sums[mid]) / 2.0, 2)
+    )
+    mode_sum = max(sorted(sum_counts), key=lambda v: sum_counts[v])
+    expected_sum = round(float(pool + 1), 4)
+    margin = max(3, pool // 10)
+    band_low = max(min_possible, (pool + 1) - margin)
+    band_high = min(max_possible, (pool + 1) + margin)
+
+    total_combos = math.comb(pool, drawn)
+    theo_probs = {}
+    for s in range(min_possible, max_possible + 1):
+        a_min = max(1, s - pool)
+        a_max = (s - drawn + 1) // 2
+        ways = sum(math.comb(s - 2 * a - 1, drawn - 2) for a in range(a_min, a_max + 1))
+        theo_probs[s] = ways / total_combos
+
+    balanced_draws = sum(1 for v in sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = sum_counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'extremes_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'mean_extremes_sum': round(sum(sums) / total_draws, 4),
+        'expected_extremes_sum': expected_sum,
+        'median_extremes_sum': median_sum,
+        'mode_extremes_sum': mode_sum,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_extremes_sum': sums[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/extremes-sum/<game_type>')
+def get_extremes_sum(game_type):
+    """Return order-statistic extremes sum (min + max) distribution vs exact symmetry odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_extremes_sum_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

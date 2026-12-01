@@ -1418,6 +1418,56 @@ function initTicketBacktester() {
         });
     }
 
+    const btnExtremesSum = document.getElementById('btnExtremesSumBacktest');
+    if (btnExtremesSum) {
+        btnExtremesSum.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minSum = 1 + spec.pick;
+            const maxSum = 2 * spec.pool - spec.pick + 1;
+            let targetSum = Math.max(minSum, Math.min(maxSum, spec.pool + 1));
+            try {
+                const res = await fetchJSON(`/api/extremes-sum/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minSum && mid <= maxSum) {
+                            targetSum = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_extremes_sum)) {
+                        const rounded = Math.round(Number(res.expected_extremes_sum));
+                        if (rounded >= minSum && rounded <= maxSum) {
+                            targetSum = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[min + max] = pool + 1.
+            }
+
+            const aMin = Math.max(1, targetSum - spec.pool);
+            const aMax = Math.max(aMin, Math.floor((targetSum - spec.pick + 1) / 2));
+            const expectedMin = Math.round((spec.pool + 1) / (spec.pick + 1));
+            const minBall = Math.max(aMin, Math.min(aMax, expectedMin));
+            const maxBall = targetSum - minBall;
+            const selected = new Set([minBall, maxBall]);
+            const interiorNeed = spec.pick - 2;
+
+            for (let i = 1; i <= interiorNeed; i++) {
+                const cand = Math.round(minBall + ((maxBall - minBall) * i) / (interiorNeed + 1));
+                if (cand > minBall && cand < maxBall) selected.add(cand);
+            }
+            for (let n = minBall + 1; n < maxBall && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     const btnProfile = document.getElementById('btnProfileTicket');
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
