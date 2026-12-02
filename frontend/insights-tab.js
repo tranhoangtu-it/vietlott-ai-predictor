@@ -2158,6 +2158,46 @@ function initTicketBacktester() {
         });
     }
 
+    const btnSecondEdgeClearance = document.getElementById('btnSecondEdgeClearanceBacktest');
+    if (btnSecondEdgeClearance) {
+        btnSecondEdgeClearance.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minClearance = 1;
+            const maxClearance = Math.max(1, Math.floor((spec.pool - spec.pick + 2) / 2));
+            const targetClearance = await resolveOuterGapTarget(
+                '/api/second-edge-clearance/',
+                'expected_second_edge_clearance',
+                spec,
+                minClearance,
+                maxClearance,
+                Math.max(1, Math.min(maxClearance, Math.round(((spec.pool - spec.pick) * 2) / (spec.pick + 1)))),
+            );
+
+            const x2 = Math.max(2, 1 + targetClearance);
+            const xPrev = Math.min(spec.pool - 1, Math.max(x2 + Math.max(1, spec.pick - 3), spec.pool - targetClearance));
+            const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
+            const xk = Math.min(spec.pool, Math.max(xPrev + 1, Math.round((xPrev + spec.pool) / 2)));
+            const selected = new Set([x1, x2, xPrev, xk]);
+
+            const interiorCount = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x2 + ((xPrev - x2) * i) / (interiorCount + 1));
+                if (cand > x2 && cand < xPrev) {
+                    selected.add(cand);
+                }
+            }
+            for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

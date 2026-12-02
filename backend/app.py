@@ -5161,6 +5161,161 @@ def get_second_center_asymmetry(game_type):
     return _serve_outer_gap_stats(game_type, _compute_second_center_asymmetry_stats)
 
 
+def _compute_second_edge_clearance_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute second-edge clearance c = min(X_(2) - 1, N - X_(k-1)) vs exact telescoping odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    if drawn >= 4:
+        clearances = [min(d[1] - 1, pool - d[-2]) for d in draws]
+        min_possible = 1
+        max_possible = max(1, (pool - drawn + 2) // 2)
+    else:
+        clearances = [1 for _ in draws]
+        min_possible = 1
+        max_possible = 1
+
+    def survival_ways(k: int) -> int:
+        if drawn < 4:
+            return total_combos if k == 1 else 0
+        m = pool - 2 * k
+        c0 = math.comb(m, drawn) if m >= drawn else 0
+        c1 = 2 * k * (math.comb(m, drawn - 1) if m >= drawn - 1 else 0)
+        c2 = (k * k) * (math.comb(m, drawn - 2) if m >= drawn - 2 else 0)
+        return c0 + c1 + c2
+
+    ways_by_clearance = {
+        c: survival_ways(c) - survival_ways(c + 1)
+        for c in range(min_possible, max_possible + 1)
+    }
+    theo_probs = {
+        c: (ways_by_clearance.get(c, 0) / total_combos if total_combos > 0 else 0.0)
+        for c in range(min_possible, max_possible + 1)
+    }
+
+    expected_clearance_exact = sum(c * theo_probs[c] for c in range(min_possible, max_possible + 1))
+    expected_clearance = round(expected_clearance_exact, 4)
+    theo_var = max(
+        0.0,
+        sum(((c - expected_clearance_exact) ** 2) * theo_probs[c] for c in range(min_possible, max_possible + 1)),
+    )
+    theoretical_std = round(math.sqrt(theo_var), 4)
+
+    mean_exact = sum(clearances) / total_draws
+    mean_clearance = round(mean_exact, 4)
+    emp_var = sum((v - mean_exact) ** 2 for v in clearances) / total_draws
+    std_clearance = round(math.sqrt(emp_var), 4)
+    se = math.sqrt(theo_var / total_draws) if theo_var > 0 and total_draws > 0 else 0.0
+    z_score = round((mean_exact - expected_clearance_exact) / se, 4) if se > 0 else 0.0
+
+    counts: dict[int, int] = {}
+    for val in clearances:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(clearances)
+    mid = total_draws // 2
+    median_clearance = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_clearance = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_clearance), -v),
+    )
+
+    subedge_lock_draws = sum(1 for v in clearances if v == 1)
+    subedge_lock_pct = round((subedge_lock_draws / total_draws) * 100.0, 2)
+    theoretical_subedge_lock_pct = round(theo_probs.get(1, 0.0) * 100.0, 2)
+
+    center = round(expected_clearance)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in clearances if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = clearances[-10:]
+
+    bin_specs = [
+        ('1..2', 1, 2),
+        ('3..4', 3, 4),
+        ('5..6', 5, 6),
+        ('7+', 7, max_possible),
+    ]
+    bins = []
+    chi_square = 0.0
+    for label, lo, hi in bin_specs:
+        theo_bin_prob = sum(theo_probs.get(c, 0.0) for c in range(lo, hi + 1))
+        obs_cnt = sum(counts.get(c, 0) for c in range(lo, hi + 1))
+        exp_cnt = theo_bin_prob * total_draws
+        if exp_cnt > 0:
+            chi_square += ((obs_cnt - exp_cnt) ** 2) / exp_cnt
+        bins.append({
+            'label': label,
+            'min': lo,
+            'max': hi,
+            'draws': obs_cnt,
+            'expected_draws': round(exp_cnt, 2),
+            'share_pct': round((obs_cnt / total_draws) * 100.0, 2),
+            'theoretical_pct': round(theo_bin_prob * 100.0, 2),
+        })
+
+    distribution = []
+    for c in range(min_possible, max_possible + 1):
+        emp_count = counts.get(c, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[c] * 100.0, 2)
+        distribution.append({
+            'second_edge_clearance': c,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    max_surplus = max(distribution, key=lambda r: (r['delta_pct'], -r['second_edge_clearance']))
+    max_deficit = min(distribution, key=lambda r: (r['delta_pct'], r['second_edge_clearance']))
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_clearance': min_possible,
+        'max_possible_clearance': max_possible,
+        'mean_second_edge_clearance': mean_clearance,
+        'expected_second_edge_clearance': expected_clearance,
+        'std_second_edge_clearance': std_clearance,
+        'theoretical_std_clearance': theoretical_std,
+        'z_score': z_score,
+        'median_second_edge_clearance': median_clearance,
+        'mode_second_edge_clearance': mode_clearance,
+        'subedge_lock_draws': subedge_lock_draws,
+        'subedge_lock_pct': subedge_lock_pct,
+        'theoretical_subedge_lock_pct': theoretical_subedge_lock_pct,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'chi_square': round(chi_square, 4),
+        'chi_square_df': 3,
+        'bins': bins,
+        'max_surplus_clearance': max_surplus['second_edge_clearance'],
+        'max_surplus_delta_pct': max_surplus['delta_pct'],
+        'max_deficit_clearance': max_deficit['second_edge_clearance'],
+        'max_deficit_delta_pct': max_deficit['delta_pct'],
+        'recent_10_avg_clearance': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_second_edge_clearance': clearances[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/second-edge-clearance/<game_type>')
+def get_second_edge_clearance(game_type):
+    """Return second-edge clearance min(X_(2) - 1, N - X_(k-1)) vs exact telescoping odds."""
+    return _serve_outer_gap_stats(game_type, _compute_second_edge_clearance_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
