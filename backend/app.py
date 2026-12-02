@@ -5509,6 +5509,73 @@ def get_inner_gaps(game_type):
     return _serve_outer_gap_stats(game_type, _compute_inner_gaps_stats)
 
 
+def _compute_shoulder_asymmetry_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute inner-shoulder gap asymmetry |(X_(3)-X_(2)) - (X_(k-1)-X_(k-2))| vs exact odds."""
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    if drawn >= 5 and pool >= drawn:
+        asymmetries = [abs((d[2] - d[1]) - (d[-2] - d[-3])) for d in draws]
+        min_possible = 0
+        max_possible = max(0, pool - drawn)
+        ways_by_asym = {
+            0: sum(
+                math.comb(pool - 2 * s, drawn - 2)
+                for s in range(1, (pool - drawn + 2) // 2 + 1)
+            )
+        }
+        for a in range(1, max_possible + 1):
+            ways_by_asym[a] = 2 * sum(
+                math.comb(pool - a - 2 * s, drawn - 2)
+                for s in range(1, (pool - drawn + 2 - a) // 2 + 1)
+            )
+    elif drawn == 3 and pool >= 3:
+        asymmetries = [abs((d[1] - d[0]) - (d[2] - d[1])) for d in draws]
+        min_possible = 0
+        max_possible = max(0, pool - 3)
+        ways_by_asym = {
+            0: sum(math.comb(pool - 2 * s, 1) for s in range(1, (pool - 1) // 2 + 1))
+        }
+        for a in range(1, max_possible + 1):
+            ways_by_asym[a] = 2 * sum(
+                math.comb(pool - a - 2 * s, 1) for s in range(1, (pool - 1 - a) // 2 + 1)
+            )
+    else:
+        asymmetries = [0 for _ in draws]
+        min_possible = 0
+        max_possible = 0
+        ways_by_asym = {0: total_combos}
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        asymmetries,
+        min_possible,
+        max_possible,
+        ways_by_asym,
+        metric_key='shoulder_asymmetry',
+        special_key='symmetric_inner_shoulders',
+        special_value=0,
+    )
+    summary['min_possible_asymmetry'] = min_possible
+    summary['max_possible_asymmetry'] = max_possible
+    _append_quantile_bins_and_chi_square(
+        summary,
+        asymmetries,
+        min_possible,
+        max_possible,
+        ways_by_asym,
+        len(draws),
+        total_combos,
+    )
+    return summary
+
+
+@app.route('/api/shoulder-asymmetry/<game_type>')
+def get_shoulder_asymmetry(game_type):
+    """Return inner-shoulder gap asymmetry |(X_(3)-X_(2)) - (X_(k-1)-X_(k-2))| vs exact odds."""
+    return _serve_outer_gap_stats(game_type, _compute_shoulder_asymmetry_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

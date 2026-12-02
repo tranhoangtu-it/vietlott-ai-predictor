@@ -3143,6 +3143,80 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnInnerGapsBacktest', insights_js)
         self.assertIn('/api/inner-gaps/', insights_js)
 
+    def test_shoulder_asymmetry_endpoint_computes_exact_exchangeable_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/shoulder-asymmetry/unknown')
+        self.assertEqual(bad_game.status_code, 400)
+
+        for bad_q in ('limit=0', 'limit=9999', 'limit=abc'):
+            res_bad = self.client.get(f'/api/shoulder-asymmetry/mega645?{bad_q}')
+            self.assertEqual(res_bad.status_code, 400)
+
+        # For mega645 (N=45, k=6):
+        # [1, 4, 8, 22, 26, 45]   -> |(8 - 4) - (26 - 22)|   = |4 - 4|  = 0 (symmetric inner shoulders)
+        # [2, 5, 11, 24, 27, 44]  -> |(11 - 5) - (27 - 24)|  = |6 - 3|  = 3
+        # [3, 7, 15, 25, 28, 42]  -> |(15 - 7) - (28 - 25)|  = |8 - 3|  = 5
+        # [1, 6, 20, 30, 32, 45]  -> |(20 - 6) - (32 - 30)|  = |14 - 2| = 12
+        sample_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 4, 8, 22, 26, 45]},
+                {'draw_id': '002', 'date': '2026-01-03', 'numbers': [2, 5, 11, 24, 27, 44]},
+                {'draw_id': '003', 'date': '2026-01-05', 'numbers': [3, 7, 15, 25, 28, 42]},
+                {'draw_id': '004', 'date': '2026-01-07', 'numbers': [1, 6, 20, 30, 32, 45]},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/shoulder-asymmetry/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(sample_draws), encoding='utf-8')
+                res = self.client.get('/api/shoulder-asymmetry/mega645?limit=500')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_asymmetry'], 0)
+                self.assertEqual(data['max_possible_asymmetry'], 39)
+                self.assertAlmostEqual(data['mean_shoulder_asymmetry'], 5.0, places=4)
+                self.assertAlmostEqual(data['expected_shoulder_asymmetry'], 6.0361, places=3)
+                self.assertEqual(data['median_shoulder_asymmetry'], 4.0)
+                self.assertEqual(data['symmetric_inner_shoulders_draws'], 1)
+                self.assertAlmostEqual(data['symmetric_inner_shoulders_pct'], 25.0, places=2)
+                self.assertEqual(data['latest_shoulder_asymmetry'], 12)
+                self.assertEqual(data['latest_draw'], [1, 6, 20, 30, 32, 45])
+                self.assertEqual(data['chi_square_df'], 3)
+                self.assertEqual(len(data['bins']), 4)
+
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                bin_sum = sum(b['theoretical_pct'] for b in data['bins'])
+                self.assertTrue(99.5 <= bin_sum <= 100.5, f'bin_sum={bin_sum}')
+
+                limited = self.client.get('/api/shoulder-asymmetry/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_shoulder_asymmetry'], 8.5, places=4)
+
+        for game, exp_max, exp_mean in [('power655', 49, 7.4714), ('keno', 60, 3.2862)]:
+            live_res = self.client.get(f'/api/shoulder-asymmetry/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_asymmetry'], 0)
+                self.assertEqual(live_data['max_possible_asymmetry'], exp_max)
+                self.assertAlmostEqual(live_data['expected_shoulder_asymmetry'], exp_mean, places=3)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnShoulderAsymmetryBacktest"', index_html)
+        self.assertIn('btnShoulderAsymmetryBacktest', insights_js)
+        self.assertIn('/api/shoulder-asymmetry/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
