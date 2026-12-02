@@ -108,6 +108,7 @@ python -m unittest discover tests
 | `GET /api/center-asymmetry/<game_type>` | Center asymmetry (`|X_(1) + X_(k) - (N + 1)|`) distribution, perfect-symmetry rate & exact order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/wing-asymmetry/<game_type>` | Wing gap asymmetry (`|(X_(2) - X_(1)) - (X_(k) - X_(k-1))|`) distribution, equal-wings rate & exact bijection combinatorial odds (`?limit=`) |
 | `GET /api/max-edge-margin/<game_type>` | Max outer edge margin (`max(X_(1) - 1, N - X_(k))`) distribution, both-edges-pinned rate & exact inclusion-exclusion odds (`?limit=`) |
+| `GET /api/min-outer-gap/<game_type>` | Min outer wing gap (`min(X_(2) - X_(1), X_(k) - X_(k-1))`) distribution, wing-adjacent rate & exact bijection odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

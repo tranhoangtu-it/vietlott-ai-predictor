@@ -4834,6 +4834,133 @@ def get_max_edge_margin(game_type):
     return jsonify(payload)
 
 
+def _compute_min_outer_gap_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute min outer wing gap M_in = min(X_(2)-X_(1), X_(k)-X_(k-1)) vs exact bijection odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    gaps = [min(d[1] - d[0], d[-1] - d[-2]) for d in draws] if drawn >= 2 else [0 for _ in draws]
+
+    ways_by_gap: dict[int, int] = {}
+    if drawn >= 3:
+        min_possible = 1
+        max_possible = max(1, 1 + (pool - drawn) // 2)
+        for g in range(min_possible, max_possible + 1):
+            m1 = pool - 2 * (g - 1)
+            m2 = pool - 2 * g
+            ge_cur = math.comb(m1, drawn) if m1 >= drawn else 0
+            ge_next = math.comb(m2, drawn) if m2 >= drawn else 0
+            ways_by_gap[g] = ge_cur - ge_next
+    elif drawn == 2:
+        min_possible = 1
+        max_possible = max(1, pool - 1)
+        for g in range(min_possible, max_possible + 1):
+            m1 = pool - (g - 1)
+            m2 = pool - g
+            ge_cur = math.comb(m1, 2) if m1 >= 2 else 0
+            ge_next = math.comb(m2, 2) if m2 >= 2 else 0
+            ways_by_gap[g] = ge_cur - ge_next
+    else:
+        min_possible = 0
+        max_possible = 0
+        ways_by_gap[0] = total_combos
+
+    theo_probs = {
+        g: (ways_by_gap.get(g, 0) / total_combos if total_combos > 0 else 0.0)
+        for g in range(min_possible, max_possible + 1)
+    }
+    expected_gap = round(
+        sum(g * theo_probs[g] for g in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in gaps:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(gaps)
+    mid = total_draws // 2
+    median_gap = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_gap = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_gap), -v),
+    )
+
+    wing_adjacent_draws = sum(1 for v in gaps if v == 1) if drawn >= 2 else 0
+    wing_adjacent_pct = round((wing_adjacent_draws / total_draws) * 100.0, 2)
+    theoretical_wing_adjacent_pct = (
+        round(theo_probs.get(1, 0.0) * 100.0, 2) if drawn >= 2 else 0.0
+    )
+
+    center = round(expected_gap)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in gaps if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = gaps[-10:]
+
+    distribution = []
+    for g in range(min_possible, max_possible + 1):
+        emp_count = counts.get(g, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[g] * 100.0, 2)
+        distribution.append({
+            'min_outer_gap': g,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_gap': min_possible,
+        'max_possible_gap': max_possible,
+        'mean_min_outer_gap': round(sum(gaps) / total_draws, 4),
+        'expected_min_outer_gap': expected_gap,
+        'median_min_outer_gap': median_gap,
+        'mode_min_outer_gap': mode_gap,
+        'wing_adjacent_draws': wing_adjacent_draws,
+        'wing_adjacent_pct': wing_adjacent_pct,
+        'theoretical_wing_adjacent_pct': theoretical_wing_adjacent_pct,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_min_outer_gap': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_min_outer_gap': gaps[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/min-outer-gap/<game_type>')
+def get_min_outer_gap(game_type):
+    """Return min outer wing gap min(X_(2)-X_(1), X_(k)-X_(k-1)) vs exact bijection odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_min_outer_gap_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
