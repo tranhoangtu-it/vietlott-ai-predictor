@@ -2775,6 +2775,70 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMinOuterGapBacktest', insights_js)
         self.assertIn('/api/min-outer-gap/', insights_js)
 
+    def test_max_outer_gap_endpoint_computes_exact_inclusion_exclusion_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/max-outer-gap/unknown')
+        self.assertEqual(bad_game.status_code, 400)
+
+        for bad_q in ('limit=0', 'limit=9999', 'limit=abc'):
+            res_bad = self.client.get(f'/api/max-outer-gap/mega645?{bad_q}')
+            self.assertEqual(res_bad.status_code, 400)
+
+        sample_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [2, 3, 15, 24, 38, 39]},     # max(1, 1) = 1
+                {'draw_id': '002', 'date': '2026-01-03', 'numbers': [4, 9, 17, 26, 35, 41]},     # max(5, 6) = 6
+                {'draw_id': '003', 'date': '2026-01-05', 'numbers': [1, 8, 19, 27, 36, 45]},     # max(7, 9) = 9
+                {'draw_id': '004', 'date': '2026-01-07', 'numbers': [5, 11, 20, 29, 34, 40]},    # max(6, 6) = 6
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/max-outer-gap/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(sample_draws), encoding='utf-8')
+                res = self.client.get('/api/max-outer-gap/mega645?limit=500')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['min_possible_gap'], 1)
+                self.assertEqual(data['max_possible_gap'], 40)
+                self.assertAlmostEqual(data['mean_max_outer_gap'], 5.5, places=4)
+                self.assertAlmostEqual(data['median_max_outer_gap'], 6.0, places=2)
+                self.assertEqual(data['both_wings_paired_draws'], 1)
+                self.assertAlmostEqual(data['both_wings_paired_pct'], 25.0, places=2)
+                self.assertAlmostEqual(
+                    data['theoretical_both_wings_paired_pct'],
+                    round((math.comb(43, 4) / math.comb(45, 6)) * 100.0, 2),
+                    places=2,
+                )
+                self.assertEqual(data['latest_max_outer_gap'], 6)
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+
+                limited = self.client.get('/api/max-outer-gap/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_max_outer_gap'], 7.5, places=4)
+
+        for game, exp_max in [('power655', 50), ('keno', 61)]:
+            live_res = self.client.get(f'/api/max-outer-gap/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_gap'], 1)
+                self.assertEqual(live_data['max_possible_gap'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMaxOuterGapBacktest"', index_html)
+        self.assertIn('btnMaxOuterGapBacktest', insights_js)
+        self.assertIn('/api/max-outer-gap/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2019,67 +2019,99 @@ function initTicketBacktester() {
         });
     }
 
+    async function resolveOuterGapTarget(endpoint, expectedField, spec, minGap, maxGap, fallbackGap) {
+        let targetGap = Math.max(minGap, Math.min(maxGap, fallbackGap));
+        try {
+            const base = endpoint.endsWith('/') ? endpoint : `${endpoint}/`;
+            const res = await fetchJSON(`${base}${encodeURIComponent(gameSel.value)}?limit=500`);
+            if (spec.pick === spec.drawn && Number.isFinite(res?.[expectedField])) {
+                const rounded = Math.round(Number(res[expectedField]));
+                if (rounded >= minGap && rounded <= maxGap) {
+                    targetGap = rounded;
+                }
+            } else if (
+                spec.pick === spec.drawn &&
+                Array.isArray(res?.balanced_band) &&
+                res.balanced_band.length === 2
+            ) {
+                const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                if (Number.isInteger(mid) && mid >= minGap && mid <= maxGap) {
+                    targetGap = mid;
+                }
+            }
+        } catch (_) {
+            // Static deployment fallback uses combinatorial spacing estimate when API is offline.
+        }
+        return targetGap;
+    }
+
+    async function applyOuterWingGapPreset(spec, leftGap, rightGap, padDivisor) {
+        const selected = new Set();
+        if (spec.pick >= 4) {
+            const spanRoom = Math.max(0, spec.pool - 1 - leftGap - rightGap - Math.max(0, spec.pick - 3));
+            const pad = Math.floor(spanRoom / padDivisor);
+            const x1 = 1 + pad;
+            const x2 = x1 + leftGap;
+            const xk = spec.pool - pad;
+            const xPrev = xk - rightGap;
+            selected.add(x1);
+            selected.add(x2);
+            selected.add(xPrev);
+            selected.add(xk);
+
+            const interiorNeed = spec.pick - 4;
+            for (let i = 1; i <= interiorNeed; i++) {
+                const pick = Math.round(x2 + (i * (xPrev - x2)) / (interiorNeed + 1));
+                if (pick > x2 && pick < xPrev) {
+                    selected.add(pick);
+                }
+            }
+            for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+        }
+        for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+            selected.add(n);
+        }
+        input.value = [...selected].sort((a, b) => a - b).join(', ');
+        await runClientTicketBacktest();
+    }
+
     const btnMinOuterGap = document.getElementById('btnMinOuterGapBacktest');
     if (btnMinOuterGap) {
         btnMinOuterGap.addEventListener('click', async () => {
-            const game = gameSel.value;
-            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
             const minGap = 1;
             const maxGap = Math.max(1, 1 + Math.floor((spec.pool - spec.pick) / 2));
-            let targetGap = Math.max(
+            const targetGap = await resolveOuterGapTarget(
+                '/api/min-outer-gap/',
+                'expected_min_outer_gap',
+                spec,
                 minGap,
-                Math.min(maxGap, Math.round((spec.pool - spec.pick) / (spec.pick + 2))),
+                maxGap,
+                Math.round((spec.pool - spec.pick) / (spec.pick + 2)),
             );
-            try {
-                const res = await fetchJSON(`/api/min-outer-gap/${encodeURIComponent(game)}?limit=500`);
-                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_min_outer_gap)) {
-                    const rounded = Math.round(Number(res.expected_min_outer_gap));
-                    if (rounded >= minGap && rounded <= maxGap) {
-                        targetGap = rounded;
-                    }
-                } else if (
-                    spec.pick === spec.drawn &&
-                    Array.isArray(res?.balanced_band) &&
-                    res.balanced_band.length === 2
-                ) {
-                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
-                    if (Number.isInteger(mid) && mid >= minGap && mid <= maxGap) {
-                        targetGap = mid;
-                    }
-                }
-            } catch (_) {
-                // Fallback targetGap suffices when API is offline.
-            }
+            await applyOuterWingGapPreset(spec, targetGap, targetGap, 3);
+        });
+    }
 
-            const selected = new Set();
-            if (spec.pick >= 4) {
-                const spanRoom = Math.max(0, spec.pool - 1 - 2 * targetGap - Math.max(0, spec.pick - 3));
-                const pad = Math.floor(spanRoom / 3);
-                const x1 = 1 + pad;
-                const x2 = x1 + targetGap;
-                const xk = spec.pool - pad;
-                const xPrev = xk - targetGap;
-                selected.add(x1);
-                selected.add(x2);
-                selected.add(xPrev);
-                selected.add(xk);
-
-                const interiorNeed = spec.pick - 4;
-                for (let i = 1; i <= interiorNeed; i++) {
-                    const pick = Math.round(x2 + (i * (xPrev - x2)) / (interiorNeed + 1));
-                    if (pick > x2 && pick < xPrev) {
-                        selected.add(pick);
-                    }
-                }
-                for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
-                    selected.add(n);
-                }
-            }
-            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
-                selected.add(n);
-            }
-            input.value = [...selected].sort((a, b) => a - b).join(', ');
-            await runClientTicketBacktest();
+    const btnMaxOuterGap = document.getElementById('btnMaxOuterGapBacktest');
+    if (btnMaxOuterGap) {
+        btnMaxOuterGap.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const minGap = 1;
+            const maxGap = Math.max(1, spec.pool - spec.pick + 1);
+            const targetGap = await resolveOuterGapTarget(
+                '/api/max-outer-gap/',
+                'expected_max_outer_gap',
+                spec,
+                minGap,
+                maxGap,
+                Math.round(((spec.pool - spec.pick) / (spec.pick + 1)) * 1.5),
+            );
+            const rightCap = Math.max(1, spec.pool - 1 - targetGap - Math.max(0, spec.pick - 3));
+            const rightGap = Math.max(1, Math.min(targetGap, Math.round(targetGap * 0.6), rightCap));
+            await applyOuterWingGapPreset(spec, targetGap, rightGap, 4);
         });
     }
 
