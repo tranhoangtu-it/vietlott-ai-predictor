@@ -5316,6 +5316,118 @@ def get_second_edge_clearance(game_type):
     return _serve_outer_gap_stats(game_type, _compute_second_edge_clearance_stats)
 
 
+def _compute_second_edge_margin_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute second-edge max margin M_2 = max(X_(2) - 1, N - X_(k-1)) vs exact joint combinatorial odds."""
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    if drawn >= 4 and pool >= drawn:
+        margins = [max(d[1] - 1, pool - d[-2]) for d in draws]
+        min_possible = 1
+        max_possible = max(1, pool - drawn + 1)
+        ways_by_margin: dict[int, int] = {m: 0 for m in range(min_possible, max_possible + 1)}
+        for x2 in range(2, pool - drawn + 3):
+            for xp in range(x2 + drawn - 3, pool):
+                m = max(x2 - 1, pool - xp)
+                ways_by_margin[m] = ways_by_margin.get(m, 0) + (
+                    (x2 - 1) * (pool - xp) * math.comb(xp - x2 - 1, drawn - 4)
+                )
+    elif drawn == 3 and pool >= 3:
+        margins = [max(d[1] - 1, pool - d[1]) for d in draws]
+        min_possible = pool // 2
+        max_possible = max(min_possible, pool - 2)
+        ways_by_margin = {m: 0 for m in range(min_possible, max_possible + 1)}
+        for x2 in range(2, pool):
+            m = max(x2 - 1, pool - x2)
+            ways_by_margin[m] = ways_by_margin.get(m, 0) + (x2 - 1) * (pool - x2)
+    elif drawn == 2 and pool >= 2:
+        margins = [max(d[1] - 1, pool - d[0]) for d in draws]
+        min_possible = pool // 2
+        max_possible = max(min_possible, pool - 1)
+        ways_by_margin = {m: 0 for m in range(min_possible, max_possible + 1)}
+        for x1 in range(1, pool):
+            for x2 in range(x1 + 1, pool + 1):
+                m = max(x2 - 1, pool - x1)
+                ways_by_margin[m] = ways_by_margin.get(m, 0) + 1
+    else:
+        margins = [max(d[0] - 1, pool - d[0]) if d else 0 for d in draws]
+        min_possible = pool // 2 if pool >= 1 else 0
+        max_possible = max(0, pool - 1)
+        ways_by_margin = {m: 0 for m in range(min_possible, max_possible + 1)}
+        for val in range(1, pool + 1):
+            m = max(val - 1, pool - val)
+            ways_by_margin[m] = ways_by_margin.get(m, 0) + 1
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        margins,
+        min_possible,
+        max_possible,
+        ways_by_margin,
+        metric_key='second_edge_margin',
+        special_key='both_subedges_pinned',
+    )
+    summary['min_possible_margin'] = min_possible
+    summary['max_possible_margin'] = max_possible
+
+    total_draws = len(draws)
+    cutoffs: list[int] = []
+    cum = 0.0
+    target_idx = 0
+    targets = (0.25, 0.50, 0.75)
+    for m in range(min_possible, max_possible):
+        cum += ways_by_margin.get(m, 0) / total_combos if total_combos > 0 else 0.0
+        while target_idx < len(targets) and cum >= targets[target_idx]:
+            if not cutoffs or m > cutoffs[-1]:
+                cutoffs.append(m)
+            target_idx += 1
+
+    bin_ranges: list[tuple[int, int]] = []
+    prev_lo = min_possible
+    for hi in cutoffs:
+        if prev_lo <= hi < max_possible:
+            bin_ranges.append((prev_lo, hi))
+            prev_lo = hi + 1
+    bin_ranges.append((prev_lo, max_possible))
+
+    bins_out = []
+    chi_square = 0.0
+    for lo, hi in bin_ranges:
+        label = str(lo) if lo == hi else (f'{lo}+' if hi == max_possible else f'{lo}..{hi}')
+        obs_cnt = sum(1 for v in margins if lo <= v <= hi)
+        theo_p = (
+            sum(ways_by_margin.get(m, 0) for m in range(lo, hi + 1)) / total_combos
+            if total_combos > 0
+            else 0.0
+        )
+        exp_cnt = theo_p * total_draws
+        if exp_cnt > 0:
+            chi_square += ((obs_cnt - exp_cnt) ** 2) / exp_cnt
+        emp_pct = round((obs_cnt / total_draws) * 100.0, 2) if total_draws > 0 else 0.0
+        theo_pct = round(theo_p * 100.0, 2)
+        bins_out.append({
+            'label': label,
+            'min': lo,
+            'max': hi,
+            'draws': obs_cnt,
+            'expected_draws': round(exp_cnt, 2),
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    summary['chi_square'] = round(chi_square, 4)
+    summary['chi_square_df'] = max(0, len(bins_out) - 1)
+    summary['bins'] = bins_out
+    return summary
+
+
+@app.route('/api/second-edge-margin/<game_type>')
+def get_second_edge_margin(game_type):
+    """Return second-edge max margin max(X_(2) - 1, N - X_(k-1)) vs exact joint combinatorial odds."""
+    return _serve_outer_gap_stats(game_type, _compute_second_edge_margin_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

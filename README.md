@@ -112,6 +112,7 @@ python -m unittest discover tests
 | `GET /api/max-outer-gap/<game_type>` | Max outer wing gap (`max(X_(2) - X_(1), X_(k) - X_(k-1))`) distribution, both-wings-paired rate & exact inclusion-exclusion odds (`?limit=`) |
 | `GET /api/second-center-asymmetry/<game_type>` | Second-order center asymmetry (`|X_(2) + X_(k-1) - (N + 1)|`) distribution, perfect-symmetry rate & exact joint order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/second-edge-clearance/<game_type>` | Second-edge clearance (`min(X_(2) - 1, N - X_(k-1))`) distribution, 4-bin chi-square goodness-of-fit & exact telescoping combinatorial odds (`?limit=`) |
+| `GET /api/second-edge-margin/<game_type>` | Second-edge max margin (`max(X_(2) - 1, N - X_(k-1))`) distribution, 4-bin quantile chi-square goodness-of-fit & exact joint combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

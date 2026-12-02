@@ -2995,6 +2995,80 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnSecondEdgeClearanceBacktest', insights_js)
         self.assertIn('/api/second-edge-clearance/', insights_js)
 
+    def test_second_edge_margin_endpoint_computes_exact_joint_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/second-edge-margin/unknown')
+        self.assertEqual(bad_game.status_code, 400)
+
+        for bad_q in ('limit=0', 'limit=9999', 'limit=abc'):
+            res_bad = self.client.get(f'/api/second-edge-margin/mega645?{bad_q}')
+            self.assertEqual(res_bad.status_code, 400)
+
+        # For mega645 (N=45, k=6):
+        # [1, 2, 18, 25, 44, 45]  -> max(2 - 1, 45 - 44) = max(1, 1) = 1 (both subedges pinned)
+        # [1, 6, 18, 25, 42, 45]  -> max(6 - 1, 45 - 42) = max(5, 3) = 5
+        # [2, 8, 17, 24, 38, 43]  -> max(8 - 1, 45 - 38) = max(7, 7) = 7
+        # [3, 11, 19, 27, 36, 44] -> max(11 - 1, 45 - 36) = max(10, 9) = 10
+        sample_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 2, 18, 25, 44, 45]},
+                {'draw_id': '002', 'date': '2026-01-03', 'numbers': [1, 6, 18, 25, 42, 45]},
+                {'draw_id': '003', 'date': '2026-01-05', 'numbers': [2, 8, 17, 24, 38, 43]},
+                {'draw_id': '004', 'date': '2026-01-07', 'numbers': [3, 11, 19, 27, 36, 44]},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/second-edge-margin/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(sample_draws), encoding='utf-8')
+                res = self.client.get('/api/second-edge-margin/mega645?limit=500')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_margin'], 1)
+                self.assertEqual(data['max_possible_margin'], 40)
+                self.assertAlmostEqual(data['mean_second_edge_margin'], 5.75, places=4)
+                self.assertAlmostEqual(data['expected_second_edge_margin'], 16.6787, places=3)
+                self.assertEqual(data['median_second_edge_margin'], 6.0)
+                self.assertEqual(data['both_subedges_pinned_draws'], 1)
+                self.assertAlmostEqual(data['both_subedges_pinned_pct'], 25.0, places=2)
+                self.assertEqual(data['latest_second_edge_margin'], 10)
+                self.assertEqual(data['latest_draw'], [3, 11, 19, 27, 36, 44])
+                self.assertEqual(data['chi_square_df'], 3)
+                self.assertEqual(len(data['bins']), 4)
+
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                bin_sum = sum(b['theoretical_pct'] for b in data['bins'])
+                self.assertTrue(99.5 <= bin_sum <= 100.5, f'bin_sum={bin_sum}')
+
+                limited = self.client.get('/api/second-edge-margin/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_second_edge_margin'], 8.5, places=4)
+
+        for game, exp_max, exp_mean in [('power655', 50, 20.6107), ('keno', 61, 9.1963)]:
+            live_res = self.client.get(f'/api/second-edge-margin/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_margin'], 1)
+                self.assertEqual(live_data['max_possible_margin'], exp_max)
+                self.assertAlmostEqual(live_data['expected_second_edge_margin'], exp_mean, places=3)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnSecondEdgeMarginBacktest"', index_html)
+        self.assertIn('btnSecondEdgeMarginBacktest', insights_js)
+        self.assertIn('/api/second-edge-margin/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2158,6 +2158,27 @@ function initTicketBacktester() {
         });
     }
 
+    function fillTicketAroundSubedges(spec, x2, xPrev) {
+        const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
+        const xk = Math.min(spec.pool, Math.max(xPrev + 1, Math.round((xPrev + spec.pool) / 2)));
+        const selected = new Set([x1, x2, xPrev, xk]);
+
+        const interiorCount = Math.max(0, spec.pick - 4);
+        for (let i = 1; i <= interiorCount; i++) {
+            const cand = Math.round(x2 + ((xPrev - x2) * i) / (interiorCount + 1));
+            if (cand > x2 && cand < xPrev) {
+                selected.add(cand);
+            }
+        }
+        for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
+            selected.add(n);
+        }
+        for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+            selected.add(n);
+        }
+        return [...selected].sort((a, b) => a - b).join(', ');
+    }
+
     const btnSecondEdgeClearance = document.getElementById('btnSecondEdgeClearanceBacktest');
     if (btnSecondEdgeClearance) {
         btnSecondEdgeClearance.addEventListener('click', async () => {
@@ -2176,24 +2197,33 @@ function initTicketBacktester() {
 
             const x2 = Math.max(2, 1 + targetClearance);
             const xPrev = Math.min(spec.pool - 1, Math.max(x2 + Math.max(1, spec.pick - 3), spec.pool - targetClearance));
-            const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
-            const xk = Math.min(spec.pool, Math.max(xPrev + 1, Math.round((xPrev + spec.pool) / 2)));
-            const selected = new Set([x1, x2, xPrev, xk]);
+            input.value = fillTicketAroundSubedges(spec, x2, xPrev);
+            await runClientTicketBacktest();
+        });
+    }
 
-            const interiorCount = Math.max(0, spec.pick - 4);
-            for (let i = 1; i <= interiorCount; i++) {
-                const cand = Math.round(x2 + ((xPrev - x2) * i) / (interiorCount + 1));
-                if (cand > x2 && cand < xPrev) {
-                    selected.add(cand);
-                }
-            }
-            for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
-                selected.add(n);
-            }
-            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
-                selected.add(n);
-            }
-            input.value = [...selected].sort((a, b) => a - b).join(', ');
+    const btnSecondEdgeMargin = document.getElementById('btnSecondEdgeMarginBacktest');
+    if (btnSecondEdgeMargin) {
+        btnSecondEdgeMargin.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minMargin = 1;
+            const maxMargin = Math.max(1, spec.pool - spec.pick + 1);
+            const targetMargin = await resolveOuterGapTarget(
+                '/api/second-edge-margin/',
+                'expected_second_edge_margin',
+                spec,
+                minMargin,
+                maxMargin,
+                Math.max(1, Math.min(maxMargin, Math.round((3 * (spec.pool - spec.pick)) / (spec.pick + 1)))),
+            );
+
+            const x2 = Math.max(2, Math.min(spec.pool - spec.pick + 2, 1 + targetMargin));
+            const xPrev = Math.min(
+                spec.pool - 1,
+                Math.max(x2 + Math.max(1, spec.pick - 3), spec.pool - targetMargin),
+            );
+            input.value = fillTicketAroundSubedges(spec, x2, xPrev);
             await runClientTicketBacktest();
         });
     }
