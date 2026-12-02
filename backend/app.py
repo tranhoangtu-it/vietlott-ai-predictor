@@ -4844,6 +4844,7 @@ def _summarize_outer_gap_stats(
     ways_by_gap: dict[int, int],
     metric_key: str,
     special_key: str,
+    special_value: int = 1,
 ) -> dict:
     """Summarize observed outer-wing gap counts vs exact combinatorial probabilities."""
     total_draws = len(draws)
@@ -4872,10 +4873,10 @@ def _summarize_outer_gap_stats(
         key=lambda v: (counts.get(v, 0), -abs(v - expected_gap), -v),
     )
 
-    special_draws = sum(1 for v in gaps if v == 1) if drawn >= 2 else 0
+    special_draws = sum(1 for v in gaps if v == special_value) if drawn >= 2 else 0
     special_pct = round((special_draws / total_draws) * 100.0, 2)
     theoretical_special_pct = (
-        round(theo_probs.get(1, 0.0) * 100.0, 2) if drawn >= 2 else 0.0
+        round(theo_probs.get(special_value, 0.0) * 100.0, 2) if drawn >= 2 else 0.0
     )
 
     center = round(expected_gap)
@@ -5369,17 +5370,37 @@ def _compute_second_edge_margin_stats(pool: int, drawn: int, draws: list[list[in
     )
     summary['min_possible_margin'] = min_possible
     summary['max_possible_margin'] = max_possible
+    _append_quantile_bins_and_chi_square(
+        summary,
+        margins,
+        min_possible,
+        max_possible,
+        ways_by_margin,
+        len(draws),
+        total_combos,
+    )
+    return summary
 
-    total_draws = len(draws)
+
+def _append_quantile_bins_and_chi_square(
+    summary: dict,
+    values: list[int],
+    min_possible: int,
+    max_possible: int,
+    ways_by_val: dict[int, int],
+    total_draws: int,
+    total_combos: int,
+) -> None:
+    """Attach quartile bins and chi-square goodness-of-fit fields to an order-stat summary."""
     cutoffs: list[int] = []
     cum = 0.0
     target_idx = 0
     targets = (0.25, 0.50, 0.75)
-    for m in range(min_possible, max_possible):
-        cum += ways_by_margin.get(m, 0) / total_combos if total_combos > 0 else 0.0
+    for val in range(min_possible, max_possible):
+        cum += ways_by_val.get(val, 0) / total_combos if total_combos > 0 else 0.0
         while target_idx < len(targets) and cum >= targets[target_idx]:
-            if not cutoffs or m > cutoffs[-1]:
-                cutoffs.append(m)
+            if not cutoffs or val > cutoffs[-1]:
+                cutoffs.append(val)
             target_idx += 1
 
     bin_ranges: list[tuple[int, int]] = []
@@ -5394,9 +5415,9 @@ def _compute_second_edge_margin_stats(pool: int, drawn: int, draws: list[list[in
     chi_square = 0.0
     for lo, hi in bin_ranges:
         label = str(lo) if lo == hi else (f'{lo}+' if hi == max_possible else f'{lo}..{hi}')
-        obs_cnt = sum(1 for v in margins if lo <= v <= hi)
+        obs_cnt = sum(1 for v in values if lo <= v <= hi)
         theo_p = (
-            sum(ways_by_margin.get(m, 0) for m in range(lo, hi + 1)) / total_combos
+            sum(ways_by_val.get(val, 0) for val in range(lo, hi + 1)) / total_combos
             if total_combos > 0
             else 0.0
         )
@@ -5419,13 +5440,73 @@ def _compute_second_edge_margin_stats(pool: int, drawn: int, draws: list[list[in
     summary['chi_square'] = round(chi_square, 4)
     summary['chi_square_df'] = max(0, len(bins_out) - 1)
     summary['bins'] = bins_out
-    return summary
 
 
 @app.route('/api/second-edge-margin/<game_type>')
 def get_second_edge_margin(game_type):
     """Return second-edge max margin max(X_(2) - 1, N - X_(k-1)) vs exact joint combinatorial odds."""
     return _serve_outer_gap_stats(game_type, _compute_second_edge_margin_stats)
+
+
+def _compute_inner_gaps_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute inner-shoulder gap sum G_in = (X_(3)-X_(2)) + (X_(k-1)-X_(k-2)) vs exact odds."""
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    if drawn >= 5 and pool >= drawn:
+        gaps = [(d[2] - d[1]) + (d[-2] - d[-3]) for d in draws]
+        min_possible = 2
+        max_possible = max(2, pool - drawn + 2)
+        ways_by_gap = {
+            g: (g - 1) * math.comb(pool - g, drawn - 2)
+            for g in range(min_possible, max_possible + 1)
+        }
+    elif drawn == 4 and pool >= 4:
+        gaps = [2 * (d[2] - d[1]) for d in draws]
+        min_possible = 2
+        max_possible = max(2, 2 * (pool - 3))
+        ways_by_gap = {g: 0 for g in range(min_possible, max_possible + 1)}
+        for s in range(1, pool - 2):
+            ways_by_gap[2 * s] = math.comb(pool - s, 3)
+    elif drawn == 3 and pool >= 3:
+        gaps = [d[2] - d[0] for d in draws]
+        min_possible = 2
+        max_possible = max(2, pool - 1)
+        ways_by_gap = {
+            g: (g - 1) * (pool - g) for g in range(min_possible, max_possible + 1)
+        }
+    else:
+        gaps = [0 for _ in draws]
+        min_possible = 0
+        max_possible = 0
+        ways_by_gap = {0: total_combos}
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        metric_key='inner_gaps',
+        special_key='both_inner_shoulders_adjacent',
+        special_value=min_possible,
+    )
+    _append_quantile_bins_and_chi_square(
+        summary,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        len(draws),
+        total_combos,
+    )
+    return summary
+
+
+@app.route('/api/inner-gaps/<game_type>')
+def get_inner_gaps(game_type):
+    """Return inner-shoulder gap sum (X_(3)-X_(2)) + (X_(k-1)-X_(k-2)) vs exact exchangeable odds."""
+    return _serve_outer_gap_stats(game_type, _compute_inner_gaps_stats)
 
 
 @app.route('/api/summary')

@@ -3069,6 +3069,80 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnSecondEdgeMarginBacktest', insights_js)
         self.assertIn('/api/second-edge-margin/', insights_js)
 
+    def test_inner_gaps_endpoint_computes_exact_exchangeable_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/inner-gaps/unknown')
+        self.assertEqual(bad_game.status_code, 400)
+
+        for bad_q in ('limit=0', 'limit=9999', 'limit=abc'):
+            res_bad = self.client.get(f'/api/inner-gaps/mega645?{bad_q}')
+            self.assertEqual(res_bad.status_code, 400)
+
+        # For mega645 (N=45, k=6):
+        # [1, 4, 5, 22, 23, 45]   -> (5 - 4) + (23 - 22) = 1 + 1 = 2 (both inner shoulders adjacent)
+        # [2, 5, 9, 25, 29, 44]   -> (9 - 5) + (29 - 25) = 4 + 4 = 8
+        # [3, 8, 15, 24, 30, 42]  -> (15 - 8) + (30 - 24) = 7 + 6 = 13
+        # [1, 10, 21, 30, 39, 45] -> (21 - 10) + (39 - 30) = 11 + 9 = 20
+        sample_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 4, 5, 22, 23, 45]},
+                {'draw_id': '002', 'date': '2026-01-03', 'numbers': [2, 5, 9, 25, 29, 44]},
+                {'draw_id': '003', 'date': '2026-01-05', 'numbers': [3, 8, 15, 24, 30, 42]},
+                {'draw_id': '004', 'date': '2026-01-07', 'numbers': [1, 10, 21, 30, 39, 45]},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/inner-gaps/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(sample_draws), encoding='utf-8')
+                res = self.client.get('/api/inner-gaps/mega645?limit=500')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_gap'], 2)
+                self.assertEqual(data['max_possible_gap'], 41)
+                self.assertAlmostEqual(data['mean_inner_gaps'], 10.75, places=4)
+                self.assertAlmostEqual(data['expected_inner_gaps'], 13.1429, places=3)
+                self.assertEqual(data['median_inner_gaps'], 10.5)
+                self.assertEqual(data['both_inner_shoulders_adjacent_draws'], 1)
+                self.assertAlmostEqual(data['both_inner_shoulders_adjacent_pct'], 25.0, places=2)
+                self.assertEqual(data['latest_inner_gaps'], 20)
+                self.assertEqual(data['latest_draw'], [1, 10, 21, 30, 39, 45])
+                self.assertEqual(data['chi_square_df'], 3)
+                self.assertEqual(len(data['bins']), 4)
+
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                bin_sum = sum(b['theoretical_pct'] for b in data['bins'])
+                self.assertTrue(99.5 <= bin_sum <= 100.5, f'bin_sum={bin_sum}')
+
+                limited = self.client.get('/api/inner-gaps/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_inner_gaps'], 16.5, places=4)
+
+        for game, exp_max, exp_mean in [('power655', 51, 16.0), ('keno', 62, 7.7143)]:
+            live_res = self.client.get(f'/api/inner-gaps/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_gap'], 2)
+                self.assertEqual(live_data['max_possible_gap'], exp_max)
+                self.assertAlmostEqual(live_data['expected_inner_gaps'], exp_mean, places=3)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnInnerGapsBacktest"', index_html)
+        self.assertIn('btnInnerGapsBacktest', insights_js)
+        self.assertIn('/api/inner-gaps/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

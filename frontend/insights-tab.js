@@ -2228,6 +2228,58 @@ function initTicketBacktester() {
         });
     }
 
+    const btnInnerGaps = document.getElementById('btnInnerGapsBacktest');
+    if (btnInnerGaps) {
+        btnInnerGaps.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const minInnerGap = 2;
+            const maxInnerGap = Math.max(2, spec.pool - spec.pick + 2);
+            const targetInnerGap = await resolveOuterGapTarget(
+                '/api/inner-gaps/',
+                'expected_inner_gaps',
+                spec,
+                minInnerGap,
+                maxInnerGap,
+                Math.max(2, Math.min(maxInnerGap, Math.round((2 * (spec.pool + 1)) / (spec.pick + 1)))),
+            );
+
+            const selected = new Set();
+            if (spec.pick >= 5) {
+                const gL = Math.max(1, Math.floor(targetInnerGap / 2));
+                const gR = Math.max(1, targetInnerGap - gL);
+                const middleCount = Math.max(0, spec.pick - 5);
+                const slack = Math.max(0, (spec.pool - spec.pick) - (gL + gR - 2));
+                const edgeRoom = Math.floor(slack / 5);
+                const x1 = 1 + edgeRoom;
+                const x2 = x1 + 1 + edgeRoom;
+                const x3 = x2 + gL;
+                const xPrev2 = Math.min(
+                    spec.pool - 2 - gR,
+                    Math.max(x3 + (spec.pick === 5 ? 0 : 1 + middleCount), x3 + middleCount + (spec.pick === 5 ? 0 : 1 + edgeRoom)),
+                );
+                const xPrev1 = xPrev2 + gR;
+                const xk = Math.min(spec.pool, Math.max(xPrev1 + 1, spec.pool - edgeRoom));
+
+                for (const v of [x1, x2, x3, xPrev2, xPrev1, xk]) {
+                    if (v >= 1 && v <= spec.pool) selected.add(v);
+                }
+                const coreNeed = Math.max(0, spec.pick - 6);
+                for (let i = 1; i <= coreNeed; i++) {
+                    const pick = Math.round(x3 + (i * (xPrev2 - x3)) / (coreNeed + 1));
+                    if (pick > x3 && pick < xPrev2) selected.add(pick);
+                }
+                for (let n = x3 + 1; n < xPrev2 && selected.size < spec.pick; n++) {
+                    selected.add(n);
+                }
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
