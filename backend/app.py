@@ -5046,6 +5046,121 @@ def get_max_outer_gap(game_type):
     return _serve_outer_gap_stats(game_type, _compute_max_outer_gap_stats)
 
 
+def _compute_second_center_asymmetry_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute second-order center asymmetry |X_(2) + X_(k-1) - (N + 1)| vs exact combinatorial odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if 0 <= drawn <= pool else 0
+    midpoint = pool + 1
+    asymmetries = [
+        abs(d[1] + d[-2] - midpoint) if len(d) >= 2 else abs(2 * d[0] - midpoint)
+        for d in draws
+    ]
+    min_possible = 0
+    max_possible = max(0, pool - drawn)
+
+    ways_by_asym: dict[int, int] = {d: 0 for d in range(min_possible, max_possible + 1)}
+    if drawn >= 4 and pool >= drawn:
+        for low in range(2, pool - drawn + 3):
+            for high in range(low + drawn - 3, pool):
+                asym = abs(low + high - midpoint)
+                ways_by_asym[asym] = ways_by_asym.get(asym, 0) + (
+                    (low - 1) * math.comb(high - low - 1, drawn - 4) * (pool - high)
+                )
+    elif drawn == 3 and pool >= 3:
+        for mid_val in range(2, pool):
+            asym = abs(2 * mid_val - midpoint)
+            ways_by_asym[asym] = ways_by_asym.get(asym, 0) + (mid_val - 1) * (pool - mid_val)
+    elif drawn == 2 and pool >= 2:
+        for low in range(1, pool):
+            for high in range(low + 1, pool + 1):
+                asym = abs(low + high - midpoint)
+                ways_by_asym[asym] = ways_by_asym.get(asym, 0) + 1
+    elif drawn == 1 and pool >= 1:
+        for val in range(1, pool + 1):
+            asym = abs(2 * val - midpoint)
+            ways_by_asym[asym] = ways_by_asym.get(asym, 0) + 1
+
+    theo_probs = {
+        d: (ways_by_asym.get(d, 0) / total_combos if total_combos > 0 else 0.0)
+        for d in range(min_possible, max_possible + 1)
+    }
+    expected_asym = round(
+        sum(d * theo_probs[d] for d in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in asymmetries:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(asymmetries)
+    mid = total_draws // 2
+    median_asym = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_asym = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_asym), -v),
+    )
+
+    perfect_symmetry_draws = sum(1 for v in asymmetries if v == 0)
+    perfect_symmetry_pct = round((perfect_symmetry_draws / total_draws) * 100.0, 2)
+    theoretical_perfect_symmetry_pct = round(theo_probs.get(0, 0.0) * 100.0, 2)
+
+    center = round(expected_asym)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in asymmetries if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = asymmetries[-10:]
+
+    distribution = []
+    for d in range(min_possible, max_possible + 1):
+        emp_count = counts.get(d, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[d] * 100.0, 2)
+        distribution.append({
+            'second_center_asymmetry': d,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_asymmetry': min_possible,
+        'max_possible_asymmetry': max_possible,
+        'symmetry_midpoint': midpoint,
+        'mean_second_center_asymmetry': round(sum(asymmetries) / total_draws, 4),
+        'expected_second_center_asymmetry': expected_asym,
+        'median_second_center_asymmetry': median_asym,
+        'mode_second_center_asymmetry': mode_asym,
+        'perfect_symmetry_draws': perfect_symmetry_draws,
+        'perfect_symmetry_pct': perfect_symmetry_pct,
+        'theoretical_perfect_symmetry_pct': theoretical_perfect_symmetry_pct,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_asymmetry': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_second_center_asymmetry': asymmetries[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/second-center-asymmetry/<game_type>')
+def get_second_center_asymmetry(game_type):
+    """Return second-order center asymmetry |X_(2) + X_(k-1) - (N + 1)| vs exact combinatorial odds."""
+    return _serve_outer_gap_stats(game_type, _compute_second_center_asymmetry_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

@@ -2839,6 +2839,87 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMaxOuterGapBacktest', insights_js)
         self.assertIn('/api/max-outer-gap/', insights_js)
 
+    def test_second_center_asymmetry_endpoint_computes_exact_joint_order_statistic_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/second-center-asymmetry/unknown')
+        self.assertEqual(bad_game.status_code, 400)
+
+        for bad_q in ('limit=0', 'limit=9999', 'limit=abc'):
+            res_bad = self.client.get(f'/api/second-center-asymmetry/mega645?{bad_q}')
+            self.assertEqual(res_bad.status_code, 400)
+
+        # For mega645 (N=45, k=6), midpoint = 46:
+        # [2, 10, 18, 25, 36, 44] -> |10 + 36 - 46| = 0 (perfect symmetry)
+        # [3, 12, 19, 27, 38, 42] -> |12 + 38 - 46| = 4
+        # [1, 8, 17, 24, 34, 41]  -> |8 + 34 - 46|  = 4
+        # [4, 7, 15, 22, 31, 45]  -> |7 + 31 - 46|  = 8
+        sample_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [2, 10, 18, 25, 36, 44]},
+                {'draw_id': '002', 'date': '2026-01-03', 'numbers': [3, 12, 19, 27, 38, 42]},
+                {'draw_id': '003', 'date': '2026-01-05', 'numbers': [1, 8, 17, 24, 34, 41]},
+                {'draw_id': '004', 'date': '2026-01-07', 'numbers': [4, 7, 15, 22, 31, 45]},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/second-center-asymmetry/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(sample_draws), encoding='utf-8')
+                res = self.client.get('/api/second-center-asymmetry/mega645?limit=500')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 4)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_asymmetry'], 0)
+                self.assertEqual(data['max_possible_asymmetry'], 39)
+                self.assertEqual(data['symmetry_midpoint'], 46)
+                self.assertAlmostEqual(data['mean_second_center_asymmetry'], 4.0, places=4)
+                self.assertEqual(data['median_second_center_asymmetry'], 4.0)
+                self.assertEqual(data['perfect_symmetry_draws'], 1)
+                self.assertAlmostEqual(data['perfect_symmetry_pct'], 25.0, places=2)
+                self.assertEqual(data['latest_second_center_asymmetry'], 8)
+                self.assertEqual(data['latest_draw'], [4, 7, 15, 22, 31, 45])
+
+                exact_sym_ways = sum(
+                    (low - 1) * math.comb(46 - 2 * low - 1, 2) * (45 - (46 - low))
+                    for low in range(2, 22)
+                    if 46 - 2 * low - 1 >= 2
+                )
+                self.assertAlmostEqual(
+                    data['theoretical_perfect_symmetry_pct'],
+                    round((exact_sym_ways / math.comb(45, 6)) * 100.0, 2),
+                    places=2,
+                )
+
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+
+                limited = self.client.get('/api/second-center-asymmetry/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_second_center_asymmetry'], 6.0, places=4)
+
+        for game, exp_max, exp_mid in [('power655', 49, 56), ('keno', 60, 81)]:
+            live_res = self.client.get(f'/api/second-center-asymmetry/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_asymmetry'], 0)
+                self.assertEqual(live_data['max_possible_asymmetry'], exp_max)
+                self.assertEqual(live_data['symmetry_midpoint'], exp_mid)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnSecondCenterAsymmetryBacktest"', index_html)
+        self.assertIn('btnSecondCenterAsymmetryBacktest', insights_js)
+        self.assertIn('/api/second-center-asymmetry/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

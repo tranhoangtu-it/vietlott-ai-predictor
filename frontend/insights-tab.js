@@ -2115,6 +2115,49 @@ function initTicketBacktester() {
         });
     }
 
+    const btnSecondCenterAsymmetry = document.getElementById('btnSecondCenterAsymmetryBacktest');
+    if (btnSecondCenterAsymmetry) {
+        btnSecondCenterAsymmetry.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minAsym = 0;
+            const maxAsym = Math.max(0, spec.pool - spec.pick);
+            const targetAsym = await resolveOuterGapTarget(
+                '/api/second-center-asymmetry/',
+                'expected_second_center_asymmetry',
+                spec,
+                minAsym,
+                maxAsym,
+                Math.round((spec.pool + 1) / (spec.pick + 1)),
+            );
+
+            const targetSum = spec.pool + 1 + targetAsym;
+            const minX2 = Math.max(2, targetSum - (spec.pool - 1));
+            const maxX2 = Math.max(minX2, Math.floor((targetSum - Math.max(1, spec.pick - 3)) / 2));
+            const x2 = Math.min(maxX2, minX2 + Math.floor((maxX2 - minX2) * 0.25));
+            const xPrev = Math.min(spec.pool - 1, Math.max(x2 + Math.max(1, spec.pick - 3), targetSum - x2));
+            const x1 = Math.max(1, Math.min(x2 - 1, Math.round(x2 / 2)));
+            const xk = Math.min(spec.pool, Math.max(xPrev + 1, Math.round((xPrev + spec.pool) / 2)));
+            const selected = new Set([x1, x2, xPrev, xk]);
+
+            const interiorCount = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x2 + ((xPrev - x2) * i) / (interiorCount + 1));
+                if (cand > x2 && cand < xPrev) {
+                    selected.add(cand);
+                }
+            }
+            for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
