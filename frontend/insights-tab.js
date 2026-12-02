@@ -1908,6 +1908,61 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnWingAsymmetry = document.getElementById('btnWingAsymmetryBacktest');
+    if (btnWingAsymmetry) {
+        btnWingAsymmetry.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minAsym = 0;
+            const maxAsym = Math.max(0, spec.pool - spec.pick);
+            let targetAsym = Math.max(
+                minAsym,
+                Math.min(maxAsym, Math.round((spec.pool - spec.pick) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/wing-asymmetry/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_wing_asymmetry)) {
+                    const rounded = Math.round(Number(res.expected_wing_asymmetry));
+                    if (rounded >= minAsym && rounded <= maxAsym) {
+                        targetAsym = rounded;
+                    }
+                } else if (
+                    spec.pick === spec.drawn &&
+                    Array.isArray(res?.balanced_band) &&
+                    res.balanced_band.length === 2
+                ) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minAsym && mid <= maxAsym) {
+                        targetAsym = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses expected wing-asymmetry estimate.
+            }
+
+            const gLeft = Math.max(1, Math.min(2, Math.floor((spec.pool - spec.pick - targetAsym + 2) / 2)));
+            const gRight = Math.max(1, Math.min(spec.pool - spec.pick + 2 - gLeft, gLeft + targetAsym));
+            const x1 = 1 + Math.max(0, Math.floor((spec.pool - spec.pick + 1 - gLeft - gRight) / 2));
+            const x2 = x1 + gLeft;
+            const xPrev = Math.min(spec.pool - gRight, Math.max(x2 + Math.max(1, spec.pick - 3), spec.pool - x1 + 1 - gRight));
+            const xLast = Math.min(spec.pool, xPrev + gRight);
+            const selected = new Set([x1, x2, xPrev, xLast]);
+            const interiorCount = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x2 + ((xPrev - x2) * i) / (interiorCount + 1));
+                if (cand > x2 && cand < xPrev) selected.add(cand);
+            }
+            for (let n = x2 + 1; n < xPrev && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

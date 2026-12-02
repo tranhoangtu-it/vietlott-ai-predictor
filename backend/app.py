@@ -4601,6 +4601,125 @@ def get_center_asymmetry(game_type):
     return jsonify(payload)
 
 
+def _compute_wing_asymmetry_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute wing gap asymmetry |(X_(2)-X_(1)) - (X_(k)-X_(k-1))| vs exact bijection odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    asymmetries = [
+        0 if len(d) < 4 else abs((d[1] - d[0]) - (d[-1] - d[-2]))
+        for d in draws
+    ]
+    min_possible = 0
+    max_possible = max(0, pool - drawn) if drawn >= 4 and pool >= drawn else 0
+
+    ways_by_asym: dict[int, int] = {w: 0 for w in range(min_possible, max_possible + 1)}
+    if drawn >= 4 and pool >= drawn:
+        for w in range(min_possible, max_possible + 1):
+            cnt = 0
+            mult = 1 if w == 0 else 2
+            g = 1
+            while 2 * g + w <= pool - drawn + 2:
+                cnt += mult * math.comb(pool - 2 * g - w, drawn - 2)
+                g += 1
+            ways_by_asym[w] = cnt
+    elif total_combos > 0:
+        ways_by_asym[0] = total_combos
+
+    theo_probs = {
+        w: (ways_by_asym.get(w, 0) / total_combos if total_combos > 0 else 0.0)
+        for w in range(min_possible, max_possible + 1)
+    }
+    expected_asym = round(
+        sum(w * theo_probs[w] for w in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in asymmetries:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(asymmetries)
+    mid = total_draws // 2
+    median_asym = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_asym = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_asym), -v),
+    )
+
+    equal_wings_draws = sum(1 for v in asymmetries if v == 0)
+    equal_wings_pct = round((equal_wings_draws / total_draws) * 100.0, 2)
+    theoretical_equal_wings_pct = round(theo_probs.get(0, 0.0) * 100.0, 2)
+
+    center = round(expected_asym)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in asymmetries if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = asymmetries[-10:]
+
+    distribution = []
+    for w in range(min_possible, max_possible + 1):
+        emp_count = counts.get(w, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[w] * 100.0, 2)
+        distribution.append({
+            'wing_asymmetry': w,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_wing_asymmetry': min_possible,
+        'max_possible_wing_asymmetry': max_possible,
+        'mean_wing_asymmetry': round(sum(asymmetries) / total_draws, 4),
+        'expected_wing_asymmetry': expected_asym,
+        'median_wing_asymmetry': median_asym,
+        'mode_wing_asymmetry': mode_asym,
+        'equal_wings_draws': equal_wings_draws,
+        'equal_wings_pct': equal_wings_pct,
+        'theoretical_equal_wings_pct': theoretical_equal_wings_pct,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_wing_asymmetry': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_wing_asymmetry': asymmetries[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/wing-asymmetry/<game_type>')
+def get_wing_asymmetry(game_type):
+    """Return wing gap asymmetry |(X_(2)-X_(1)) - (X_(k)-X_(k-1))| vs exact bijection odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_wing_asymmetry_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
