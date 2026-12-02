@@ -5576,6 +5576,63 @@ def get_shoulder_asymmetry(game_type):
     return _serve_outer_gap_stats(game_type, _compute_shoulder_asymmetry_stats)
 
 
+def _compute_min_inner_gap_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute min inner-shoulder gap M_in2 = min(X_(3)-X_(2), X_(k-1)-X_(k-2)) vs exact odds."""
+    total_combos = _comb_safe(pool, drawn)
+    if drawn >= 5 and pool >= drawn:
+        gaps = [min(d[2] - d[1], d[-2] - d[-3]) for d in draws]
+        min_possible = 1
+        max_possible = max(1, 1 + (pool - drawn) // 2)
+        ways_by_gap = {
+            g: (
+                _comb_safe(pool - 2 * (g - 1), drawn) - _comb_safe(pool - 2 * g, drawn)
+            )
+            for g in range(min_possible, max_possible + 1)
+        }
+    elif drawn == 3 and pool >= 3:
+        gaps = [min(d[1] - d[0], d[2] - d[1]) for d in draws]
+        min_possible = 1
+        max_possible = max(1, 1 + (pool - 3) // 2)
+        ways_by_gap = {
+            g: _comb_safe(pool - 2 * (g - 1), 3) - _comb_safe(pool - 2 * g, 3)
+            for g in range(min_possible, max_possible + 1)
+        }
+    else:
+        gaps = [0 for _ in draws]
+        min_possible = 0
+        max_possible = 0
+        ways_by_gap = {0: total_combos}
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        metric_key='min_inner_gap',
+        special_key='inner_shoulder_adjacent',
+        special_value=1,
+    )
+    _append_quantile_bins_and_chi_square(
+        summary,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        len(draws),
+        total_combos,
+    )
+    return summary
+
+
+@app.route('/api/min-inner-gap/<game_type>')
+def get_min_inner_gap(game_type):
+    """Return min inner-shoulder gap min(X_(3)-X_(2), X_(k-1)-X_(k-2)) vs exact exchangeable odds."""
+    return _serve_outer_gap_stats(game_type, _compute_min_inner_gap_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
