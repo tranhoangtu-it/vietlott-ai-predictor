@@ -4720,6 +4720,120 @@ def get_wing_asymmetry(game_type):
     return jsonify(payload)
 
 
+def _comb_safe(n: int, k: int) -> int:
+    return math.comb(n, k) if (k >= 0 and n >= k) else 0
+
+
+def _compute_max_edge_margin_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Exact inclusion-exclusion distribution for M = max(X_(1) - 1, N - X_(k))."""
+    total_draws = len(draws)
+    min_possible = 0
+    max_possible = max(0, pool - drawn)
+    total_combos = _comb_safe(pool, drawn)
+
+    theo_probs = {}
+    prev_cdf = 0.0
+    for m in range(min_possible, max_possible + 1):
+        at_least_one_exceeds = (
+            2 * _comb_safe(pool - m - 1, drawn) - _comb_safe(pool - 2 * m - 2, drawn)
+        )
+        cdf = 1.0 - (at_least_one_exceeds / total_combos) if total_combos > 0 else 1.0
+        cdf = min(1.0, max(prev_cdf, cdf))
+        theo_probs[m] = cdf - prev_cdf
+        prev_cdf = cdf
+
+    expected_margin = round(sum(m * p for m, p in theo_probs.items()), 4)
+
+    cum = 0.0
+    band_low = min_possible
+    band_high = max_possible
+    found_low = False
+    for m in range(min_possible, max_possible + 1):
+        cum += theo_probs[m]
+        if not found_low and cum >= 0.25:
+            band_low = m
+            found_low = True
+        if cum >= 0.75:
+            band_high = m
+            break
+
+    margins = [max(d[0] - 1, pool - d[-1]) for d in draws]
+    counts: dict[int, int] = {}
+    for val in margins:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(margins)
+    mid = total_draws // 2
+    median_margin = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_margin = max(sorted(counts), key=lambda k: counts[k])
+
+    pinned_draws = counts.get(0, 0)
+    moderate_draws = sum(1 for v in margins if band_low <= v <= band_high)
+    theo_moderate = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = margins[-10:]
+
+    distribution = []
+    for m in range(min_possible, max_possible + 1):
+        emp_count = counts.get(m, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[m] * 100.0, 2)
+        distribution.append({
+            'margin': m,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_margin': min_possible,
+        'max_possible_margin': max_possible,
+        'mean_margin': round(sum(margins) / total_draws, 4),
+        'expected_margin': expected_margin,
+        'median_margin': median_margin,
+        'mode_margin': mode_margin,
+        'both_edges_pinned_draws': pinned_draws,
+        'both_edges_pinned_pct': round((pinned_draws / total_draws) * 100.0, 2),
+        'theoretical_both_edges_pinned_pct': round(theo_probs.get(0, 0.0) * 100.0, 2),
+        'moderate_band': [band_low, band_high],
+        'moderate_draws': moderate_draws,
+        'moderate_pct': round((moderate_draws / total_draws) * 100.0, 2),
+        'theoretical_moderate_pct': round(theo_moderate * 100.0, 2),
+        'recent_10_avg_margin': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_margin': margins[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/max-edge-margin/<game_type>')
+def get_max_edge_margin(game_type):
+    """Return max outer edge margin max(X_(1)-1, N-X_(k)) vs exact inclusion-exclusion odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_max_edge_margin_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

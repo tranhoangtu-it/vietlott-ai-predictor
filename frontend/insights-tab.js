@@ -1963,6 +1963,61 @@ function initTicketBacktester() {
             await runClientTicketBacktest();
         });
     }
+
+    const btnMaxEdgeMargin = document.getElementById('btnMaxEdgeMarginBacktest');
+    if (btnMaxEdgeMargin) {
+        btnMaxEdgeMargin.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minMargin = 0;
+            const maxMargin = Math.max(0, spec.pool - spec.pick);
+            let targetMargin = Math.max(
+                minMargin,
+                Math.min(maxMargin, Math.round((1.5 * (spec.pool - spec.pick)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/max-edge-margin/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_margin)) {
+                    const rounded = Math.round(Number(res.expected_margin));
+                    if (rounded >= minMargin && rounded <= maxMargin) {
+                        targetMargin = rounded;
+                    }
+                } else if (
+                    spec.pick === spec.drawn &&
+                    Array.isArray(res?.moderate_band) &&
+                    res.moderate_band.length === 2
+                ) {
+                    const mid = Math.round((Number(res.moderate_band[0]) + Number(res.moderate_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minMargin && mid <= maxMargin) {
+                        targetMargin = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses E[max(X_(1)-1, N-X_(k))] estimate.
+            }
+
+            const rightMargin = Math.max(
+                0,
+                Math.min(Math.floor(targetMargin / 2), spec.pool - spec.pick - targetMargin),
+            );
+            const x1 = Math.max(1, 1 + targetMargin);
+            const xk = Math.min(spec.pool, spec.pool - rightMargin);
+            const selected = new Set([x1, xk]);
+            const interiorCount = Math.max(0, spec.pick - 2);
+            for (let i = 1; i <= interiorCount; i++) {
+                const cand = Math.round(x1 + ((xk - x1) * i) / (interiorCount + 1));
+                if (cand > x1 && cand < xk) selected.add(cand);
+            }
+            for (let n = x1 + 1; n < xk && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

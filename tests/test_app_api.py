@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sys
 import tempfile
@@ -2638,6 +2639,77 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('id="btnWingAsymmetryBacktest"', index_html)
         self.assertIn('btnWingAsymmetryBacktest', insights_js)
         self.assertIn('/api/wing-asymmetry/', insights_js)
+
+    def test_max_edge_margin_endpoint_computes_exact_inclusion_exclusion_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/max-edge-margin/invalid999')
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_limit = self.client.get('/api/max-edge-margin/mega645?limit=0')
+        self.assertEqual(bad_limit.status_code, 400)
+
+        too_big = self.client.get('/api/max-edge-margin/mega645?limit=5001')
+        self.assertEqual(too_big.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                missing = self.client.get('/api/max-edge-margin/mega645')
+                self.assertEqual(missing.status_code, 404)
+
+                # [1,4,...,42,45] -> max(0, 0) = 0 (pinned both edges)
+                # [2,3,...,30,36] -> max(1, 9) = 9
+                # [5,12,...,39,40] -> max(4, 5) = 5
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 4, 15, 25, 42, 45]},
+                    {'draw_id': '002', 'numbers': [2, 3, 14, 21, 30, 36]},
+                    {'draw_id': '003', 'numbers': [5, 12, 19, 28, 39, 40]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/max-edge-margin/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_margin'], 0)
+                self.assertEqual(data['max_possible_margin'], 39)
+                self.assertAlmostEqual(data['mean_margin'], 14.0 / 3.0, places=4)
+                self.assertEqual(data['median_margin'], 5.0)
+                self.assertEqual(data['both_edges_pinned_draws'], 1)
+                self.assertEqual(data['both_edges_pinned_pct'], 33.33)
+                # M = 0 probability = C(43, 4) / C(45, 6) = 30 / 1980 = 1 / 66
+                self.assertAlmostEqual(
+                    data['theoretical_both_edges_pinned_pct'],
+                    round((math.comb(43, 4) / math.comb(45, 6)) * 100.0, 2),
+                    places=2,
+                )
+                self.assertEqual(data['latest_margin'], 5)
+                self.assertEqual(data['latest_draw'], [5, 12, 19, 28, 39, 40])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+
+                limited = self.client.get('/api/max-edge-margin/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertAlmostEqual(lim_data['mean_margin'], 7.0, places=4)
+
+        for game, exp_max in [('power655', 49), ('keno', 60)]:
+            live_res = self.client.get(f'/api/max-edge-margin/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_margin'], 0)
+                self.assertEqual(live_data['max_possible_margin'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMaxEdgeMarginBacktest"', index_html)
+        self.assertIn('btnMaxEdgeMarginBacktest', insights_js)
+        self.assertIn('/api/max-edge-margin/', insights_js)
 
 
 if __name__ == '__main__':
