@@ -125,6 +125,7 @@ python -m unittest discover tests
 | `GET /api/min-flank/<game_type>` | Minimum two-step outer-flank span (`min(X_(3) - X_(1), X_(k) - X_(k-2))`) distribution, tight triple-cluster rate & exact combinatorial odds (`?limit=`) |
 | `GET /api/max-flank/<game_type>` | Maximum two-step outer-flank span (`max(X_(3) - X_(1), X_(k) - X_(k-2))`) distribution, wide-flank rate & exact combinatorial odds (`?limit=`) |
 | `GET /api/flank-sum/<game_type>` | Combined two-step outer-flank sum (`(X_(3) - X_(1)) + (X_(k) - X_(k-2))`) distribution, balanced band & exact closed-form combinatorial odds (`?limit=`) |
+| `GET /api/gap-contrast/<game_type>` | Outer-vs-inner gap contrast (`((X_(2) - X_(1)) + (X_(k) - X_(k-1))) - ((X_(3) - X_(2)) + (X_(k-1) - X_(k-2)))`) distribution, balanced band & exact joint combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

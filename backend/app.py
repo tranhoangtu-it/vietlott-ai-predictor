@@ -6433,6 +6433,121 @@ def _compute_flank_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> d
     }
 
 
+def _compute_gap_contrast_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute outer-vs-inner gap contrast ((X_(2)-X_(1))+(X_(k)-X_(k-1))) - ((X_(3)-X_(2))+(X_(k-1)-X_(k-2))) vs exact odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    valid_k = drawn >= 5 and pool >= drawn
+
+    outer_gaps = [0 if len(d) < 5 else (d[1] - d[0]) + (d[-1] - d[-2]) for d in draws]
+    inner_gaps = [0 if len(d) < 5 else (d[2] - d[1]) + (d[-2] - d[-3]) for d in draws]
+    contrasts = [o - i for o, i in zip(outer_gaps, inner_gaps)]
+
+    max_span = pool - drawn if valid_k else 0
+    min_possible = -max_span
+    max_possible = max_span
+
+    ways_by_contrast: dict[int, int] = {}
+    if valid_k:
+        for a_val in range(2, max_span + 3):
+            max_b = max_span + 4 - a_val
+            for b_val in range(2, max_b + 1):
+                c_val = a_val - b_val
+                ways_by_contrast[c_val] = ways_by_contrast.get(c_val, 0) + (
+                    (a_val - 1) * (b_val - 1) * math.comb(pool - a_val - b_val, drawn - 4)
+                )
+    elif total_combos > 0:
+        ways_by_contrast[0] = total_combos
+
+    theo_probs = {
+        c: (ways_by_contrast.get(c, 0) / total_combos if total_combos > 0 else 0.0)
+        for c in range(min_possible, max_possible + 1)
+    }
+    expected_contrast = round(
+        sum(c * theo_probs[c] for c in range(min_possible, max_possible + 1)), 4
+    )
+    theo_var = sum(((c - expected_contrast) ** 2) * theo_probs[c] for c in range(min_possible, max_possible + 1))
+    theo_std = round(math.sqrt(max(0.0, theo_var)), 4)
+
+    counts: dict[int, int] = {}
+    for val in contrasts:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(contrasts)
+    mid = total_draws // 2
+    median_contrast = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_contrast = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v), -v),
+    )
+
+    margin = max(1, round((max_possible - min_possible) * 0.15)) if max_possible > 0 else 0
+    band_low = max(min_possible, -margin)
+    band_high = min(max_possible, margin)
+
+    balanced_draws = sum(1 for v in contrasts if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    outer_heavy_draws = sum(1 for v in contrasts if v > 0)
+    inner_heavy_draws = sum(1 for v in contrasts if v < 0)
+    exact_zero_draws = sum(1 for v in contrasts if v == 0)
+
+    chi_square = 0.0
+    for c in range(min_possible, max_possible + 1):
+        exp_cnt = theo_probs[c] * total_draws
+        if exp_cnt > 0:
+            chi_square += ((counts.get(c, 0) - exp_cnt) ** 2) / exp_cnt
+
+    mean_contrast = sum(contrasts) / total_draws
+    se_mean = (math.sqrt(max(0.0, theo_var)) / math.sqrt(total_draws)) if total_draws > 0 else 0.0
+    z_score = round((mean_contrast - expected_contrast) / se_mean, 4) if se_mean > 0 else 0.0
+    recent = contrasts[-10:]
+
+    distribution = []
+    for c in range(min_possible, max_possible + 1):
+        emp_count = counts.get(c, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[c] * 100.0, 2)
+        distribution.append({
+            'gap_contrast': c,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_contrast': min_possible,
+        'max_possible_contrast': max_possible,
+        'mean_gap_contrast': round(mean_contrast, 4),
+        'expected_gap_contrast': expected_contrast,
+        'theoretical_std': theo_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'median_gap_contrast': median_contrast,
+        'mode_gap_contrast': mode_contrast,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'outer_heavy_draws': outer_heavy_draws,
+        'inner_heavy_draws': inner_heavy_draws,
+        'exact_zero_draws': exact_zero_draws,
+        'recent_10_avg_gap_contrast': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_outer_gap': outer_gaps[-1],
+        'latest_inner_gap': inner_gaps[-1],
+        'latest_gap_contrast': contrasts[-1],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/min-flank/<game_type>')
 def get_min_flank(game_type):
     """Return minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -6490,6 +6605,27 @@ def get_flank_sum(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_flank_sum_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/gap-contrast/<game_type>')
+def get_gap_contrast(game_type):
+    """Return outer-vs-inner gap contrast ((X_(2)-X_(1))+(X_(k)-X_(k-1))) - ((X_(3)-X_(2))+(X_(k-1)-X_(k-2))) vs exact odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_gap_contrast_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
