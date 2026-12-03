@@ -6206,104 +6206,143 @@ def get_flank_asymmetry(game_type):
     return jsonify(payload)
 
 
-def _compute_min_flank_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
-    """Compute minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
+def _compute_flank_extremum_stats(
+    pool: int,
+    drawn: int,
+    draws: list[list[int]],
+    mode: str,
+) -> dict:
+    """Compute exact min/max 2-step outer-flank order-statistic backtest statistics."""
+    is_max = mode == 'max'
     total_draws = len(draws)
     total_combos = math.comb(pool, drawn) if pool >= drawn else 0
     left_flanks = [0 if len(d) < 5 else d[2] - d[0] for d in draws]
     right_flanks = [0 if len(d) < 5 else d[-1] - d[-3] for d in draws]
-    min_flanks = [min(lf, rf) for lf, rf in zip(left_flanks, right_flanks)]
+    extrema = [
+        (max(lf, rf) if is_max else min(lf, rf))
+        for lf, rf in zip(left_flanks, right_flanks)
+    ]
 
-    min_possible = 2 if drawn >= 5 and pool >= drawn else 0
-    max_possible = (pool - drawn + 4) // 2 if drawn >= 5 and pool >= drawn else 0
+    valid_k = drawn >= 5 and pool >= drawn
+    min_possible = 2 if valid_k else 0
+    if not valid_k:
+        max_possible = 0
+    elif is_max:
+        max_possible = pool - drawn + 2
+    else:
+        max_possible = (pool - drawn + 4) // 2
 
-    ways_by_min: dict[int, int] = {m: 0 for m in range(min_possible, max_possible + 1)}
-    if drawn >= 5 and pool >= drawn:
+    ways_by_val: dict[int, int] = {m: 0 for m in range(min_possible, max_possible + 1)}
+    if valid_k:
         max_flank = pool - drawn + 2
         for left_span in range(2, max_flank + 1):
             max_right = pool - drawn + 4 - left_span
             left_ways = left_span - 1
             for right_span in range(2, max_right + 1):
-                ways = left_ways * (right_span - 1) * math.comb(pool - left_span - right_span, drawn - 4)
-                m = min(left_span, right_span)
-                ways_by_min[m] = ways_by_min.get(m, 0) + ways
+                ways = (
+                    left_ways
+                    * (right_span - 1)
+                    * math.comb(pool - left_span - right_span, drawn - 4)
+                )
+                val = max(left_span, right_span) if is_max else min(left_span, right_span)
+                ways_by_val[val] = ways_by_val.get(val, 0) + ways
     elif total_combos > 0:
-        ways_by_min[0] = total_combos
+        ways_by_val[0] = total_combos
 
     theo_probs = {
-        m: (ways_by_min.get(m, 0) / total_combos if total_combos > 0 else 0.0)
+        m: (ways_by_val.get(m, 0) / total_combos if total_combos > 0 else 0.0)
         for m in range(min_possible, max_possible + 1)
     }
-    expected_min = round(
+    expected_val = round(
         sum(m * theo_probs[m] for m in range(min_possible, max_possible + 1)), 4
     )
 
     counts: dict[int, int] = {}
-    for val in min_flanks:
+    for val in extrema:
         counts[val] = counts.get(val, 0) + 1
 
-    sorted_vals = sorted(min_flanks)
+    sorted_vals = sorted(extrema)
     mid = total_draws // 2
-    median_min = (
+    median_val = (
         float(sorted_vals[mid])
         if total_draws % 2 == 1
         else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
     )
-    mode_min = max(
+    mode_val = max(
         range(min_possible, max_possible + 1),
-        key=lambda v: (counts.get(v, 0), -abs(v - expected_min), -v),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_val), -v),
     )
 
-    tight_cluster_draws = sum(1 for v in min_flanks if v == 2)
-    tight_cluster_pct = round((tight_cluster_draws / total_draws) * 100.0, 2)
-    theoretical_tight_cluster_pct = round(theo_probs.get(2, 0.0) * 100.0, 2)
-
-    center = round(expected_min)
+    center = round(expected_val)
     margin = max(1, round((max_possible - min_possible) * 0.15))
     band_low = max(min_possible, center - margin)
     band_high = min(max_possible, center + margin)
 
-    balanced_draws = sum(1 for v in min_flanks if band_low <= v <= band_high)
+    balanced_draws = sum(1 for v in extrema if band_low <= v <= band_high)
     theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
-    recent = min_flanks[-10:]
+    recent = extrema[-10:]
 
+    key_name = 'max_flank' if is_max else 'min_flank'
     distribution = []
     for m in range(min_possible, max_possible + 1):
         emp_count = counts.get(m, 0)
         emp_pct = round((emp_count / total_draws) * 100.0, 2)
         theo_pct = round(theo_probs[m] * 100.0, 2)
         distribution.append({
-            'min_flank': m,
+            key_name: m,
             'draws': emp_count,
             'share_pct': emp_pct,
             'theoretical_pct': theo_pct,
             'delta_pct': round(emp_pct - theo_pct, 2),
         })
 
-    return {
+    payload = {
         'total_draws': total_draws,
         'pool_size': pool,
         'numbers_drawn': drawn,
         'min_possible_flank': min_possible,
         'max_possible_flank': max_possible,
-        'mean_min_flank': round(sum(min_flanks) / total_draws, 4),
-        'expected_min_flank': expected_min,
-        'median_min_flank': median_min,
-        'mode_min_flank': mode_min,
-        'tight_cluster_draws': tight_cluster_draws,
-        'tight_cluster_pct': tight_cluster_pct,
-        'theoretical_tight_cluster_pct': theoretical_tight_cluster_pct,
+        f'mean_{key_name}': round(sum(extrema) / total_draws, 4),
+        f'expected_{key_name}': expected_val,
+        f'median_{key_name}': median_val,
+        f'mode_{key_name}': mode_val,
         'balanced_band': [band_low, band_high],
         'balanced_draws': balanced_draws,
         'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
         'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
-        'recent_10_avg_min_flank': round(sum(recent) / len(recent), 4),
+        f'recent_10_avg_{key_name}': round(sum(recent) / len(recent), 4),
         'latest_draw': list(draws[-1]),
         'latest_left_flank': left_flanks[-1],
         'latest_right_flank': right_flanks[-1],
-        'latest_min_flank': min_flanks[-1],
+        f'latest_{key_name}': extrema[-1],
         'distribution': distribution,
     }
+
+    if is_max:
+        wide_threshold = max(min_possible, round(expected_val + margin))
+        wide_draws = sum(1 for v in extrema if v >= wide_threshold)
+        theo_wide = sum(theo_probs.get(v, 0.0) for v in range(wide_threshold, max_possible + 1))
+        payload['wide_flank_threshold'] = wide_threshold
+        payload['wide_flank_draws'] = wide_draws
+        payload['wide_flank_pct'] = round((wide_draws / total_draws) * 100.0, 2)
+        payload['theoretical_wide_flank_pct'] = round(theo_wide * 100.0, 2)
+    else:
+        tight_cluster_draws = sum(1 for v in extrema if v == 2)
+        payload['tight_cluster_draws'] = tight_cluster_draws
+        payload['tight_cluster_pct'] = round((tight_cluster_draws / total_draws) * 100.0, 2)
+        payload['theoretical_tight_cluster_pct'] = round(theo_probs.get(2, 0.0) * 100.0, 2)
+
+    return payload
+
+
+def _compute_min_flank_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
+    return _compute_flank_extremum_stats(pool, drawn, draws, mode='min')
+
+
+def _compute_max_flank_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute maximum 2-step outer-flank span max(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
+    return _compute_flank_extremum_stats(pool, drawn, draws, mode='max')
 
 
 @app.route('/api/min-flank/<game_type>')
@@ -6321,6 +6360,27 @@ def get_min_flank(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_min_flank_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/max-flank/<game_type>')
+def get_max_flank(game_type):
+    """Return maximum 2-step outer-flank span max(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_max_flank_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
