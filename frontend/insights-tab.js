@@ -3187,6 +3187,35 @@ function initTicketBacktester() {
         });
     }
 
+    const btnEdgeShoulderSum = document.getElementById('btnEdgeShoulderSumBacktest');
+    if (btnEdgeShoulderSum) {
+        btnEdgeShoulderSum.addEventListener('click', async () => {
+            const game = document.getElementById('gameSelect')?.value || 'mega645';
+            btnEdgeShoulderSum.disabled = true;
+            try {
+                const res = await fetchJSON(`/api/edge-shoulder-sum/${encodeURIComponent(game)}?limit=500`);
+                const rows = (res.distribution || []).slice(0, 14).map((r) => (
+                    `<tr><td><code>${r.edge_shoulder_sum}</code></td><td>${r.draws}</td><td>${r.observed_pct}%</td><td>${r.theoretical_pct}%</td><td>${r.delta_pct >= 0 ? '+' : ''}${r.delta_pct}%</td></tr>`
+                )).join('');
+                const box = document.getElementById('insightsDynamicOutput') || document.getElementById('backtestResultBox');
+                if (box) {
+                    box.innerHTML = `
+                        <div class="stat-summary">
+                            <strong>Tổng khoảng lề-khe ngoài chuẩn ((a<sub>2</sub>-2) + (N-a<sub>k-1</sub>-1)) — ${game}</strong>
+                            <div>Kỳ gần nhất: <code>${res.latest_edge_shoulder_sum}</code> (Trái: ${res.latest_left_edge_shoulder}, Phải: ${res.latest_right_edge_shoulder}) | Trung bình: <code>${res.mean_edge_shoulder_sum}</code> (Lý thuyết: <code>${res.expected_edge_shoulder_sum}</code>)</div>
+                            <div>Vùng cân bằng [${res.balanced_band[0]}..${res.balanced_band[1]}]: <code>${res.balanced_rate_pct}%</code> (LT: ${res.expected_balanced_rate_pct}%) | z=${res.z_score}</div>
+                        </div>
+                        <table class="data-table"><thead><tr><th>Tổng S</th><th>Số kỳ</th><th>Thực tế</th><th>Lý thuyết</th><th>Chênh</th></tr></thead><tbody>${rows}</tbody></table>
+                    `;
+                }
+            } catch (err) {
+                console.error('Edge-shoulder sum error:', err);
+            } finally {
+                btnEdgeShoulderSum.disabled = false;
+            }
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

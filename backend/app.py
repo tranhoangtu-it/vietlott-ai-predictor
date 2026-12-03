@@ -7023,6 +7023,97 @@ def _compute_edge_shoulder_asymmetry_stats(pool: int, drawn: int, draws: list[li
     }
 
 
+def _compute_edge_shoulder_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute exact Vandermonde combinatorial distribution and statistics for (a_2 - 2) + (N - a_{k-1} - 1)."""
+    s_min = 0
+    s_max = max(0, pool - drawn)
+    total_draws = len(draws)
+    values = [int((d[1] - 2) + (pool - d[-2] - 1)) for d in draws]
+    left_shoulders = [int(d[1] - 2) for d in draws]
+    right_shoulders = [int(pool - d[-2] - 1) for d in draws]
+
+    obs_counts: dict[int, int] = {}
+    for val in values:
+        obs_counts[val] = obs_counts.get(val, 0) + 1
+
+    total_combos = math.comb(pool, drawn)
+    pmf: dict[int, float] = {}
+    if total_combos > 0 and drawn >= 4:
+        for s in range(s_min, s_max + 1):
+            rem = pool - 4 - s
+            ways = math.comb(rem, drawn - 4) * math.comb(s + 3, 3) if rem >= drawn - 4 else 0
+            pmf[s] = ways / total_combos
+
+    expected_mean = round(4.0 * (pool - drawn) / (drawn + 1), 4)
+    expected_var = sum(((s - expected_mean) ** 2) * p for s, p in pmf.items())
+    expected_std = round(math.sqrt(max(expected_var, 0.0)), 4)
+
+    band_low = math.floor(expected_mean - 3.0)
+    band_high = math.ceil(expected_mean + 3.0)
+    expected_balanced_pct = round(
+        sum(p for s, p in pmf.items() if band_low <= s <= band_high) * 100.0,
+        4,
+    )
+    balanced_draws = sum(1 for v in values if band_low <= v <= band_high)
+
+    chi_square = 0.0
+    distribution = []
+    for s in range(s_min, s_max + 1):
+        obs = obs_counts.get(s, 0)
+        theo_prob = pmf.get(s, 0.0)
+        exp_count = total_draws * theo_prob
+        if exp_count > 0:
+            chi_square += ((obs - exp_count) ** 2) / exp_count
+        obs_pct = (obs / total_draws * 100.0) if total_draws > 0 else 0.0
+        theo_pct = theo_prob * 100.0
+        distribution.append({
+            'edge_shoulder_sum': s,
+            'draws': obs,
+            'observed_pct': round(obs_pct, 4),
+            'theoretical_pct': round(theo_pct, 4),
+            'delta_pct': round(obs_pct - theo_pct, 4),
+            'expected_draws': round(exp_count, 2),
+        })
+
+    sorted_vals = sorted(values)
+    mid = total_draws // 2
+    if total_draws == 0:
+        median_val = 0.0
+    elif total_draws % 2 == 1:
+        median_val = float(sorted_vals[mid])
+    else:
+        median_val = (sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0
+
+    obs_mean = (sum(values) / total_draws) if total_draws > 0 else 0.0
+    z_score = 0.0
+    if total_draws > 0 and expected_std > 0:
+        z_score = round((obs_mean - expected_mean) / (expected_std / math.sqrt(total_draws)), 4)
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': s_min,
+        'max_possible_sum': s_max,
+        'mean_edge_shoulder_sum': round(obs_mean, 4),
+        'median_edge_shoulder_sum': round(median_val, 4),
+        'expected_edge_shoulder_sum': expected_mean,
+        'expected_std': expected_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_rate_pct': round((balanced_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'expected_balanced_rate_pct': expected_balanced_pct,
+        'latest_draw': draws[-1],
+        'latest_left_edge_shoulder': left_shoulders[-1],
+        'latest_right_edge_shoulder': right_shoulders[-1],
+        'latest_edge_shoulder_sum': values[-1],
+        'recent_edge_shoulder_sums': values[-12:],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/max-flank/<game_type>')
 def get_max_flank(game_type):
     """Return maximum 2-step outer-flank span max(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -7164,6 +7255,27 @@ def get_edge_shoulder_asymmetry(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_edge_shoulder_asymmetry_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/edge-shoulder-sum/<game_type>')
+def get_edge_shoulder_sum(game_type):
+    """Return combined left+right outer edge+shoulder span (a_2 - 2) + (N - a_{k-1} - 1) vs exact Vandermonde odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_edge_shoulder_sum_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
