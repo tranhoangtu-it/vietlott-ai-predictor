@@ -6345,6 +6345,94 @@ def _compute_max_flank_stats(pool: int, drawn: int, draws: list[list[int]]) -> d
     return _compute_flank_extremum_stats(pool, drawn, draws, mode='max')
 
 
+def _compute_flank_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute 2-step outer-flank sum (X_(3)-X_(1)) + (X_(k)-X_(k-2)) vs exact closed-form odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    left_flanks = [0 if len(d) < 5 else d[2] - d[0] for d in draws]
+    right_flanks = [0 if len(d) < 5 else d[-1] - d[-3] for d in draws]
+    flank_sums = [lf + rf for lf, rf in zip(left_flanks, right_flanks)]
+
+    valid_k = drawn >= 5 and pool >= drawn
+    min_possible = 4 if valid_k else 0
+    max_possible = pool - drawn + 4 if valid_k else 0
+
+    ways_by_sum: dict[int, int] = {}
+    if valid_k:
+        for s in range(min_possible, max_possible + 1):
+            ways_by_sum[s] = math.comb(s - 1, 3) * math.comb(pool - s, drawn - 4)
+    elif total_combos > 0:
+        ways_by_sum[0] = total_combos
+
+    theo_probs = {
+        s: (ways_by_sum.get(s, 0) / total_combos if total_combos > 0 else 0.0)
+        for s in range(min_possible, max_possible + 1)
+    }
+    expected_sum = round(
+        sum(s * theo_probs[s] for s in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in flank_sums:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(flank_sums)
+    mid = total_draws // 2
+    median_sum = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_sum = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_sum), -v),
+    )
+
+    center = round(expected_sum)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in flank_sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = flank_sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'flank_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'mean_flank_sum': round(sum(flank_sums) / total_draws, 4),
+        'expected_flank_sum': expected_sum,
+        'median_flank_sum': median_sum,
+        'mode_flank_sum': mode_sum,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_flank_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_left_flank': left_flanks[-1],
+        'latest_right_flank': right_flanks[-1],
+        'latest_flank_sum': flank_sums[-1],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/min-flank/<game_type>')
 def get_min_flank(game_type):
     """Return minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -6381,6 +6469,27 @@ def get_max_flank(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_max_flank_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/flank-sum/<game_type>')
+def get_flank_sum(game_type):
+    """Return 2-step outer-flank sum (X_(3)-X_(1)) + (X_(k)-X_(k-2)) vs exact odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_flank_sum_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()

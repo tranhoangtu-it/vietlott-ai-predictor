@@ -2857,6 +2857,45 @@ function initTicketBacktester() {
         });
     }
 
+    const btnFlankSum = document.getElementById('btnFlankSumBacktest');
+    if (btnFlankSum) {
+        btnFlankSum.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minSum = 4;
+            const maxSum = Math.max(4, spec.pool - spec.pick + 4);
+            let targetSum = Math.max(
+                minSum,
+                Math.min(maxSum, Math.round((4 * (spec.pool + 1)) / (spec.pick + 1))),
+            );
+            try {
+                const res = await fetchJSON(`/api/flank-sum/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_flank_sum)) {
+                    const rounded = Math.round(Number(res.expected_flank_sum));
+                    if (rounded >= minSum && rounded <= maxSum) {
+                        targetSum = rounded;
+                    }
+                } else if (
+                    spec.pick === spec.drawn &&
+                    Array.isArray(res?.balanced_band) &&
+                    res.balanced_band.length === 2
+                ) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minSum && mid <= maxSum) {
+                        targetSum = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses expected flank-sum estimate.
+            }
+
+            const lSpan = Math.max(2, Math.floor(targetSum / 2));
+            const rSpan = Math.max(2, targetSum - lSpan);
+            input.value = buildTwoStepFlankTicket(spec, lSpan, rSpan).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
