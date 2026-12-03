@@ -2442,6 +2442,65 @@ function initTicketBacktester() {
         });
     }
 
+    const btnThirdEdgeClearance = document.getElementById('btnThirdEdgeClearanceBacktest');
+    if (btnThirdEdgeClearance) {
+        btnThirdEdgeClearance.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const minClear = spec.pick >= 5 ? 2 : (spec.pick >= 3 ? 1 : 0);
+            const maxClear = spec.pick >= 6
+                ? Math.max(minClear, Math.floor((spec.pool - spec.pick + 4) / 2))
+                : Math.max(minClear, Math.floor((spec.pool - 1) / 2));
+            const fallback = Math.max(
+                minClear,
+                Math.min(maxClear, Math.round((3 * (spec.pool + 1)) / (spec.pick + 1)) - 1),
+            );
+            const targetClear = await resolveOuterGapTarget(
+                '/api/third-edge-clearance/',
+                'expected_third_edge_clearance',
+                spec,
+                minClear,
+                maxClear,
+                fallback,
+            );
+
+            const picked = [];
+            if (spec.pick >= 6) {
+                const x3 = targetClear + 1;
+                const xkm2 = spec.pool - targetClear;
+                const x1 = Math.max(1, Math.floor((x3 - 1) / 3));
+                const x2 = Math.max(x1 + 1, Math.floor((2 * (x3 - 1)) / 3));
+                picked.push(x1, x2, x3);
+
+                const coreCount = spec.pick - 6;
+                const avail = Math.max(0, xkm2 - x3 - 1 - coreCount);
+                const base = Math.floor(avail / (coreCount + 1));
+                const extra = avail % (coreCount + 1);
+                let cur = x3;
+                for (let i = 0; i < coreCount; i++) {
+                    cur += 1 + base + (i < extra ? 1 : 0);
+                    picked.push(cur);
+                }
+
+                const spanR = spec.pool - xkm2;
+                const r1 = xkm2 + Math.max(1, Math.floor((spanR + 1) / 3));
+                const r2 = Math.min(spec.pool, Math.max(r1 + 1, xkm2 + Math.floor((2 * (spanR + 1)) / 3)));
+                picked.push(xkm2, r1, r2);
+            } else if (spec.pick === 5) {
+                const x3 = targetClear + 1;
+                const x1 = Math.max(1, Math.floor((x3 - 1) / 3));
+                const x2 = Math.max(x1 + 1, Math.floor((2 * (x3 - 1)) / 3));
+                const spanR = spec.pool - x3;
+                const x4 = x3 + Math.max(1, Math.floor((spanR + 1) / 3));
+                const x5 = Math.min(spec.pool, Math.max(x4 + 1, x3 + Math.floor((2 * (spanR + 1)) / 3)));
+                picked.push(x1, x2, x3, x4, x5);
+            } else {
+                for (let n = 1; n <= spec.pick; n++) picked.push(n);
+            }
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
