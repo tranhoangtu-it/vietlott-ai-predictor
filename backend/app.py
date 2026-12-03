@@ -5878,6 +5878,86 @@ def get_third_edge_margin(game_type):
     return _serve_outer_gap_stats(game_type, _compute_third_edge_margin_stats)
 
 
+def _compute_third_center_asymmetry_stats(pool, drawn, draws):
+    """Exact exchangeable law of D_3 = |X_(3) + X_(k-2) - (N+1)| vs observed draws."""
+    total_combos = _comb_safe(pool, drawn)
+    midpoint = pool + 1
+    min_possible = 0
+    max_possible = max(0, pool - drawn)
+    ways_by_asym = {d: 0 for d in range(min_possible, max_possible + 1)}
+
+    if drawn >= 6 and pool >= drawn:
+        for x3 in range(3, pool - drawn + 4):
+            left_ways = _comb_safe(x3 - 1, 2)
+            for xkm2 in range(x3 + drawn - 5, pool - 1):
+                asym = abs(x3 + xkm2 - midpoint)
+                ways_by_asym[asym] = ways_by_asym.get(asym, 0) + (
+                    left_ways * _comb_safe(xkm2 - x3 - 1, drawn - 6) * _comb_safe(pool - xkm2, 2)
+                )
+    elif drawn == 5 and pool >= 5:
+        for x3 in range(3, pool - 1):
+            asym = abs(2 * x3 - midpoint)
+            ways_by_asym[asym] = ways_by_asym.get(asym, 0) + (
+                _comb_safe(x3 - 1, 2) * _comb_safe(pool - x3, 2)
+            )
+    elif drawn == 4 and pool >= 4:
+        for x2 in range(2, pool - 1):
+            for x3 in range(x2 + 1, pool):
+                asym = abs(x2 + x3 - midpoint)
+                ways_by_asym[asym] = ways_by_asym.get(asym, 0) + ((x2 - 1) * (pool - x3))
+    elif drawn == 3 and pool >= 3:
+        for x2 in range(2, pool):
+            asym = abs(2 * x2 - midpoint)
+            ways_by_asym[asym] = ways_by_asym.get(asym, 0) + ((x2 - 1) * (pool - x2))
+
+    asyms = []
+    for draw in draws:
+        raw_nums = draw.get('numbers', []) if isinstance(draw, dict) else draw
+        nums = sorted(int(x) for x in (raw_nums or [])[:drawn])
+        if len(nums) != drawn:
+            continue
+        if drawn >= 5:
+            asyms.append(abs(nums[2] + nums[-3] - midpoint))
+        elif drawn == 4:
+            asyms.append(abs(nums[2] + nums[1] - midpoint))
+        elif drawn == 3:
+            asyms.append(abs(2 * nums[1] - midpoint))
+        else:
+            asyms.append(abs(nums[0] + nums[-1] - midpoint))
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        asyms,
+        min_possible,
+        max_possible,
+        ways_by_asym,
+        'third_center_asymmetry',
+        'perfect_third_symmetry',
+        special_value=0,
+    )
+    summary['min_possible_asymmetry'] = min_possible
+    summary['max_possible_asymmetry'] = max_possible
+    summary['symmetry_midpoint'] = midpoint
+    _append_quantile_bins_and_chi_square(
+        summary,
+        asyms,
+        min_possible,
+        max_possible,
+        ways_by_asym,
+        len(asyms),
+        total_combos,
+    )
+    return summary
+
+
+@app.route('/api/third-center-asymmetry/<game_type>')
+def get_third_center_asymmetry(game_type):
+    """Return third-order center asymmetry |X_(3)+X_(k-2)-(N+1)| vs exact combinatorial odds."""
+    return _serve_outer_gap_stats(game_type, _compute_third_center_asymmetry_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

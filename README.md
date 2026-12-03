@@ -119,6 +119,7 @@ python -m unittest discover tests
 | `GET /api/max-inner-gap/<game_type>` | Maximum inner-shoulder gap (`max(X_(3) - X_(2), X_(k-1) - X_(k-2))`) distribution, both-shoulders-adjacent rate, 4-bin quantile chi-square & exact inclusion-exclusion odds (`?limit=`) |
 | `GET /api/third-edge-clearance/<game_type>` | Third-edge clearance (`min(X_(3) - 1, N - X_(k-2))`) distribution, edge-packed rate, 4-bin quantile chi-square & exact joint order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/third-edge-margin/<game_type>` | Third-edge max margin (`max(X_(3) - 1, N - X_(k-2))`) distribution, minimum-margin rate, 4-bin quantile chi-square & exact joint order-statistic combinatorial odds (`?limit=`) |
+| `GET /api/third-center-asymmetry/<game_type>` | Third-order center asymmetry (`|X_(3) + X_(k-2) - (N + 1)|`) distribution, exact-symmetry rate, 4-bin quantile chi-square & exact joint order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

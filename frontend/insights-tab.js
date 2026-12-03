@@ -2562,6 +2562,69 @@ function initTicketBacktester() {
         });
     }
 
+    const btnThirdCenterAsymmetry = document.getElementById('btnThirdCenterAsymmetryBacktest');
+    if (btnThirdCenterAsymmetry) {
+        btnThirdCenterAsymmetry.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const minAsym = 0;
+            const maxAsym = Math.max(0, spec.pool - spec.pick);
+            const fallback = Math.max(
+                minAsym,
+                Math.min(maxAsym, Math.round((spec.pool + 1) / (spec.pick + 1))),
+            );
+            const targetAsym = await resolveOuterGapTarget(
+                '/api/third-center-asymmetry/',
+                'expected_third_center_asymmetry',
+                spec,
+                minAsym,
+                maxAsym,
+                fallback,
+            );
+
+            const picked = [];
+            if (spec.pick >= 6) {
+                const targetSum = spec.pool + 1 + targetAsym;
+                const minX3 = Math.max(3, targetSum - (spec.pool - 2));
+                const maxX3 = Math.min(
+                    spec.pool - spec.pick + 3,
+                    Math.floor((targetSum - Math.max(0, spec.pick - 5)) / 2),
+                );
+                const x3 = Math.min(maxX3, Math.max(minX3, Math.floor((minX3 + maxX3) / 2)));
+                const xkm2 = Math.min(spec.pool - 2, Math.max(x3 + spec.pick - 5, targetSum - x3));
+                const x1 = Math.max(1, Math.floor((x3 - 1) / 3));
+                const x2 = Math.max(x1 + 1, Math.floor((2 * (x3 - 1)) / 3));
+                picked.push(x1, x2, x3);
+
+                const coreCount = spec.pick - 6;
+                const avail = Math.max(0, xkm2 - x3 - 1 - coreCount);
+                const base = Math.floor(avail / (coreCount + 1));
+                const extra = avail % (coreCount + 1);
+                let cur = x3;
+                for (let i = 0; i < coreCount; i++) {
+                    cur += 1 + base + (i < extra ? 1 : 0);
+                    picked.push(cur);
+                }
+
+                const spanR = spec.pool - xkm2;
+                const r1 = xkm2 + Math.max(1, Math.floor((spanR + 1) / 3));
+                const r2 = Math.min(spec.pool, Math.max(r1 + 1, xkm2 + Math.floor((2 * (spanR + 1)) / 3)));
+                picked.push(xkm2, r1, r2);
+            } else if (spec.pick === 5) {
+                const x3 = Math.min(spec.pool - 2, Math.max(3, Math.round((spec.pool + 1 + targetAsym) / 2)));
+                const x1 = Math.max(1, Math.floor((x3 - 1) / 3));
+                const x2 = Math.max(x1 + 1, Math.floor((2 * (x3 - 1)) / 3));
+                const spanR = spec.pool - x3;
+                const x4 = x3 + Math.max(1, Math.floor((spanR + 1) / 3));
+                const x5 = Math.min(spec.pool, Math.max(x4 + 1, x3 + Math.floor((2 * (spanR + 1)) / 3)));
+                picked.push(x1, x2, x3, x4, x5);
+            } else {
+                for (let n = 1; n <= spec.pick; n++) picked.push(n);
+            }
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

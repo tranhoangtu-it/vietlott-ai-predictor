@@ -3530,6 +3530,90 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnThirdEdgeMarginBacktest', insights_js)
         self.assertIn('/api/third-edge-margin/', insights_js)
 
+    def test_third_center_asymmetry_endpoint_computes_exact_order_statistic_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/third-center-asymmetry/invalid645')
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_limit = self.client.get('/api/third-center-asymmetry/power655?limit=notanint')
+        self.assertEqual(bad_limit.status_code, 400)
+
+        synth_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [2, 8, 16, 30, 38, 44]},    # |16 + 30 - 46| = 0
+                {'draw_id': '002', 'date': '2026-01-02', 'numbers': [1, 5, 11, 31, 41, 45]},    # |11 + 31 - 46| = 4
+                {'draw_id': '003', 'date': '2026-01-03', 'numbers': [1, 4, 10, 28, 39, 43]},    # |10 + 28 - 46| = 8
+                {'draw_id': '004', 'date': '2026-01-04', 'numbers': [3, 6, 12, 22, 35, 42]},    # |12 + 22 - 46| = 12
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                empty_resp = self.client.get('/api/third-center-asymmetry/mega645')
+                self.assertEqual(empty_resp.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(synth_draws), encoding='utf-8')
+                resp = self.client.get('/api/third-center-asymmetry/mega645')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['game_type'], 'mega645')
+                self.assertEqual(payload['total_draws'], 4)
+                self.assertEqual(payload['min_possible_asymmetry'], 0)
+                self.assertEqual(payload['max_possible_asymmetry'], 39)
+                self.assertEqual(payload['symmetry_midpoint'], 46)
+                self.assertAlmostEqual(payload['expected_third_center_asymmetry'], 11.3449, places=4)
+                self.assertAlmostEqual(payload['mean_third_center_asymmetry'], 6.0, places=4)
+                self.assertEqual(payload['perfect_third_symmetry_draws'], 1)
+                self.assertAlmostEqual(payload['perfect_third_symmetry_pct'], 25.0, places=2)
+                self.assertAlmostEqual(payload['theoretical_perfect_third_symmetry_pct'], 2.50, places=2)
+                self.assertEqual(payload['latest_third_center_asymmetry'], 12)
+                self.assertEqual(payload['chi_square_df'], 3)
+                self.assertEqual(len(payload['bins']), 4)
+                theo_sum = sum(b['theoretical_pct'] for b in payload['bins'])
+                bin_sum = sum(b['share_pct'] for b in payload['bins'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                self.assertTrue(99.5 <= bin_sum <= 100.5, f'bin_sum={bin_sum}')
+
+                lim_resp = self.client.get('/api/third-center-asymmetry/mega645?limit=2')
+                self.assertEqual(lim_resp.status_code, 200)
+                self.assertEqual(lim_resp.get_json()['total_draws'], 2)
+
+                Path(tmpdir, 'power655.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 3, 12, 24, 38, 50]}]}),
+                    encoding='utf-8',
+                )
+                p655 = self.client.get('/api/third-center-asymmetry/power655').get_json()
+                self.assertEqual(p655['min_possible_asymmetry'], 0)
+                self.assertEqual(p655['max_possible_asymmetry'], 49)
+                self.assertAlmostEqual(p655['expected_third_center_asymmetry'], 14.0308, places=4)
+                self.assertAlmostEqual(p655['theoretical_perfect_third_symmetry_pct'], 2.04, places=2)
+
+                Path(tmpdir, 'power535.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 4, 15, 22, 35]}]}),
+                    encoding='utf-8',
+                )
+                p535 = self.client.get('/api/third-center-asymmetry/power535').get_json()
+                self.assertEqual(p535['min_possible_asymmetry'], 0)
+                self.assertEqual(p535['max_possible_asymmetry'], 30)
+                self.assertAlmostEqual(p535['expected_third_center_asymmetry'], 10.2556, places=4)
+                self.assertAlmostEqual(p535['theoretical_perfect_third_symmetry_pct'], 5.70, places=2)
+
+                Path(tmpdir, 'keno.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'date': '2026-01-01', 'numbers': list(range(1, 40, 2))}]}),
+                    encoding='utf-8',
+                )
+                keno = self.client.get('/api/third-center-asymmetry/keno').get_json()
+                self.assertEqual(keno['min_possible_asymmetry'], 0)
+                self.assertEqual(keno['max_possible_asymmetry'], 60)
+                self.assertAlmostEqual(keno['expected_third_center_asymmetry'], 6.2143, places=4)
+                self.assertAlmostEqual(keno['theoretical_perfect_third_symmetry_pct'], 5.39, places=2)
+
+        repo_root = Path(__file__).resolve().parents[1]
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnThirdCenterAsymmetryBacktest"', index_html)
+        self.assertIn('btnThirdCenterAsymmetryBacktest', insights_js)
+        self.assertIn('/api/third-center-asymmetry/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
