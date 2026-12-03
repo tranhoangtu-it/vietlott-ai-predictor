@@ -3614,6 +3614,72 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnThirdCenterAsymmetryBacktest', insights_js)
         self.assertIn('/api/third-center-asymmetry/', insights_js)
 
+    def test_third_extremes_sum_endpoint_computes_exact_combinatorial_symmetry_and_ui_wiring(self):
+        self.assertEqual(self.client.get('/api/third-extremes-sum/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/third-extremes-sum/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/third-extremes-sum/mega645?limit=5001').status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/third-extremes-sum/mega645').status_code, 404)
+
+                # third_extremes_sum = d[2] + d[-3]: 16+30=46, 11+31=42, 10+38=48
+                draws = [
+                    {'draw_id': '001', 'numbers': [2, 8, 16, 30, 38, 44]},
+                    {'draw_id': '002', 'numbers': [1, 5, 11, 31, 41, 45]},
+                    {'draw_id': '003', 'numbers': [2, 6, 10, 38, 42, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/third-extremes-sum/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_sum'], 7)
+                self.assertEqual(data['max_possible_sum'], 85)
+                self.assertEqual(data['symmetry_midpoint'], 46)
+                self.assertEqual(data['expected_third_extremes_sum'], 46.0)
+                self.assertAlmostEqual(data['mean_third_extremes_sum'], round((46 + 42 + 48) / 3, 4), places=4)
+                self.assertEqual(data['median_third_extremes_sum'], 46.0)
+                self.assertEqual(data['below_midpoint_draws'], 1)
+                self.assertEqual(data['at_midpoint_draws'], 1)
+                self.assertEqual(data['above_midpoint_draws'], 1)
+                self.assertEqual(data['latest_third_extremes_sum'], 48)
+                self.assertEqual(data['latest_draw'], [2, 6, 10, 38, 42, 44])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                row42 = next(r for r in data['distribution'] if r['third_extremes_sum'] == 42)
+                row50 = next(r for r in data['distribution'] if r['third_extremes_sum'] == 50)
+                self.assertEqual(row42['draws'], 1)
+                self.assertEqual(row42['theoretical_pct'], row50['theoretical_pct'])
+
+                limited = self.client.get('/api/third-extremes-sum/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_third_extremes_sum'], 45.0)
+
+        for game, exp_min, exp_max, exp_mean in [('power655', 7, 105, 56.0), ('power535', 6, 66, 36.0), ('keno', 21, 141, 81.0)]:
+            live_res = self.client.get(f'/api/third-extremes-sum/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_sum'], exp_min)
+                self.assertEqual(live_data['max_possible_sum'], exp_max)
+                self.assertEqual(live_data['expected_third_extremes_sum'], exp_mean)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnThirdExtremesSumBacktest"', index_html)
+        self.assertIn('btnThirdExtremesSumBacktest', insights_js)
+        self.assertIn('/api/third-extremes-sum/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

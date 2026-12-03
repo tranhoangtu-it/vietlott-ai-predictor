@@ -2625,6 +2625,65 @@ function initTicketBacktester() {
         });
     }
 
+    const btnThirdExtremesSum = document.getElementById('btnThirdExtremesSumBacktest');
+    if (btnThirdExtremesSum) {
+        btnThirdExtremesSum.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minSum = spec.pick + 1;
+            const maxSum = 2 * spec.pool - spec.pick + 1;
+            let targetSum = Math.max(minSum, Math.min(maxSum, spec.pool + 1));
+            try {
+                const res = await fetchJSON(`/api/third-extremes-sum/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn) {
+                    if (Array.isArray(res?.balanced_band) && res.balanced_band.length === 2) {
+                        const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                        if (Number.isInteger(mid) && mid >= minSum && mid <= maxSum) {
+                            targetSum = mid;
+                        }
+                    } else if (Number.isFinite(res?.expected_third_extremes_sum)) {
+                        const rounded = Math.round(Number(res.expected_third_extremes_sum));
+                        if (rounded >= minSum && rounded <= maxSum) {
+                            targetSum = rounded;
+                        }
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact E[X_(3) + X_(k-2)] = N + 1.
+            }
+
+            const midNeed = Math.max(0, spec.pick - 6);
+            let selected;
+            if (spec.pick === 5) {
+                const x3 = Math.max(3, Math.min(spec.pool - 2, Math.round(targetSum / 2)));
+                selected = new Set([1, x3 - 1, x3, x3 + 1, spec.pool]);
+            } else {
+                let diff = Math.max(midNeed + 1, Math.round((spec.pool - 4) * 0.35));
+                if ((targetSum - diff) % 2 !== 0) diff += 1;
+                const maxFeasibleDiff = Math.min(targetSum - 6, 2 * (spec.pool - 2) - targetSum);
+                if (diff > maxFeasibleDiff) {
+                    diff = maxFeasibleDiff - ((targetSum - maxFeasibleDiff) % 2);
+                }
+                const x3 = Math.max(3, Math.floor((targetSum - diff) / 2));
+                const xkm2 = Math.min(spec.pool - 2, Math.max(x3 + midNeed + 1, targetSum - x3));
+                const x1 = Math.max(1, Math.round(x3 / 3));
+                const x2 = Math.max(x1 + 1, Math.min(x3 - 1, Math.round((x1 + x3) / 2)));
+                const xkm1 = Math.min(spec.pool - 1, Math.max(xkm2 + 1, Math.round((xkm2 + spec.pool) / 2)));
+                const xk = Math.min(spec.pool, Math.max(xkm1 + 1, Math.round((xkm1 + spec.pool) / 2)));
+                selected = new Set([x1, x2, x3, xkm2, xkm1, xk]);
+                for (let i = 1; i <= midNeed; i++) {
+                    const cand = Math.round(x3 + ((xkm2 - x3) * i) / (midNeed + 1));
+                    if (cand > x3 && cand < xkm2) selected.add(cand);
+                }
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
