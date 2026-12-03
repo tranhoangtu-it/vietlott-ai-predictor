@@ -4034,6 +4034,84 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnGapContrastBacktest', insights_js)
         self.assertIn('/api/gap-contrast/', insights_js)
 
+    def test_edge_gap_contrast_endpoint_and_exact_combinatorics(self):
+        import itertools
+        from backend.app import _compute_edge_gap_contrast_stats
+
+        self.assertEqual(self.client.get('/api/edge-gap-contrast/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/edge-gap-contrast/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/edge-gap-contrast/mega645?limit=5001').status_code, 400)
+
+        for n_pool, k_draw in [(10, 5), (10, 6), (12, 7)]:
+            all_draws = [list(c) for c in itertools.combinations(range(1, n_pool + 1), k_draw)]
+            bf_stats = _compute_edge_gap_contrast_stats(n_pool, k_draw, all_draws)
+            self.assertEqual(bf_stats['mean_edge_gap_contrast'], -2.0)
+            self.assertEqual(bf_stats['expected_edge_gap_contrast'], -2.0)
+            self.assertAlmostEqual(
+                sum(r['theoretical_pct'] for r in bf_stats['distribution']),
+                100.0,
+                delta=0.5,
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/edge-gap-contrast/mega645').status_code, 404)
+
+                # edge = (d[0]-1)+(45-d[-1]), outer = (d[1]-d[0])+(d[-1]-d[-2])
+                # draw 001: edge=1, outer=7 -> -6
+                # draw 002: edge=0, outer=8 -> -8
+                # draw 003: edge=2, outer=10 -> -8
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 30, 38, 44]},
+                    {'draw_id': '002', 'numbers': [1, 5, 11, 31, 41, 45]},
+                    {'draw_id': '003', 'numbers': [2, 9, 18, 38, 41, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/edge-gap-contrast/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_contrast'], -41)
+                self.assertEqual(data['max_possible_contrast'], 37)
+                self.assertEqual(data['expected_edge_gap_contrast'], -2.0)
+                self.assertAlmostEqual(data['mean_edge_gap_contrast'], round((-6 - 8 - 8) / 3, 4), places=4)
+                self.assertEqual(data['median_edge_gap_contrast'], -8.0)
+                self.assertEqual(data['latest_edge_margin'], 2)
+                self.assertEqual(data['latest_outer_gap'], 10)
+                self.assertEqual(data['latest_edge_gap_contrast'], -8)
+                self.assertEqual(data['gap_heavy_draws'], 3)
+                self.assertEqual(data['margin_heavy_draws'], 0)
+                self.assertEqual(data['latest_draw'], [2, 9, 18, 38, 41, 44])
+                row_neg8 = next(r for r in data['distribution'] if r['edge_gap_contrast'] == -8)
+                self.assertEqual(row_neg8['draws'], 2)
+
+                limited = self.client.get('/api/edge-gap-contrast/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_edge_gap_contrast'], -8.0)
+
+        for game, exp_min, exp_max in [('power655', -51, 47), ('power535', -32, 28), ('keno', -62, 58)]:
+            live_res = self.client.get(f'/api/edge-gap-contrast/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_contrast'], exp_min)
+                self.assertEqual(live_data['max_possible_contrast'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnEdgeGapContrastBacktest"', index_html)
+        self.assertIn('btnEdgeGapContrastBacktest', insights_js)
+        self.assertIn('/api/edge-gap-contrast/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

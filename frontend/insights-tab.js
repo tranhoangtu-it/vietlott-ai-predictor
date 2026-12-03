@@ -2961,6 +2961,60 @@ function initTicketBacktester() {
         });
     }
 
+    const btnEdgeGapContrast = document.getElementById('btnEdgeGapContrastBacktest');
+    if (btnEdgeGapContrast) {
+        btnEdgeGapContrast.addEventListener('click', async () => {
+            const game = gameSel.value;
+            const spec = BACKTEST_SPECS[game] || BACKTEST_SPECS.power655;
+            const minE = -Math.max(0, spec.pool - spec.pick + 2);
+            const maxE = spec.pool - spec.pick - 2;
+            let targetE = -2;
+            try {
+                const res = await fetchJSON(`/api/edge-gap-contrast/${encodeURIComponent(game)}?limit=500`);
+                if (spec.pick === spec.drawn && Number.isFinite(res?.expected_edge_gap_contrast)) {
+                    const rounded = Math.round(Number(res.expected_edge_gap_contrast));
+                    if (rounded >= minE && rounded <= maxE) {
+                        targetE = rounded;
+                    }
+                } else if (
+                    spec.pick === spec.drawn &&
+                    Array.isArray(res?.balanced_band) &&
+                    res.balanced_band.length === 2
+                ) {
+                    const mid = Math.round((Number(res.balanced_band[0]) + Number(res.balanced_band[1])) / 2);
+                    if (Number.isInteger(mid) && mid >= minE && mid <= maxE) {
+                        targetE = mid;
+                    }
+                }
+            } catch (_) {
+                // Static deployment fallback uses exact universal expectation -2.
+            }
+
+            const budget = Math.max(2, spec.pool - spec.pick + 2);
+            const targetA = Math.max(2, Math.min(budget, Math.floor((budget - targetE) / 2)));
+            const targetM = Math.max(0, Math.min(budget - targetA, targetA + targetE));
+            const m1 = Math.floor(targetM / 2);
+            const m2 = targetM - m1;
+            const a1 = Math.max(1, Math.floor(targetA / 2));
+            const a2 = Math.max(1, targetA - a1);
+            const x1 = 1 + m1;
+            const x2 = x1 + a1;
+            const xk = spec.pool - m2;
+            const xkm1 = xk - a2;
+            const selected = new Set([x1, x2, xkm1, xk]);
+            const midNeed = Math.max(0, spec.pick - 4);
+            for (let i = 1; i <= midNeed; i++) {
+                const cand = Math.round(x2 + ((xkm1 - x2) * i) / (midNeed + 1));
+                if (cand > x2 && cand < xkm1) selected.add(cand);
+            }
+            for (let n = 1; n <= spec.pool && selected.size < spec.pick; n++) {
+                selected.add(n);
+            }
+            input.value = [...selected].sort((a, b) => a - b).slice(0, spec.pick).join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

@@ -6548,6 +6548,125 @@ def _compute_gap_contrast_stats(pool: int, drawn: int, draws: list[list[int]]) -
     }
 
 
+def _compute_edge_gap_contrast_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute edge-vs-outer-gap contrast ((X_(1)-1)+(N-X_(k))) - ((X_(2)-X_(1))+(X_(k)-X_(k-1))) vs exact odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    valid_k = drawn >= 4 and pool >= drawn
+
+    edge_margins = [0 if len(d) < 4 else (d[0] - 1) + (pool - d[-1]) for d in draws]
+    outer_gaps = [0 if len(d) < 4 else (d[1] - d[0]) + (d[-1] - d[-2]) for d in draws]
+    contrasts = [m - a for m, a in zip(edge_margins, outer_gaps)]
+
+    max_budget = (pool - drawn + 2) if valid_k else 0
+    min_possible = -max_budget if valid_k else 0
+    max_possible = (pool - drawn - 2) if valid_k else 0
+
+    ways_by_contrast: dict[int, int] = {}
+    if valid_k:
+        for m_val in range(0, pool - drawn + 1):
+            max_a = max_budget - m_val
+            for a_val in range(2, max_a + 1):
+                e_val = m_val - a_val
+                ways_by_contrast[e_val] = ways_by_contrast.get(e_val, 0) + (
+                    (m_val + 1) * (a_val - 1) * math.comb(pool - 2 - m_val - a_val, drawn - 4)
+                )
+    elif total_combos > 0:
+        ways_by_contrast[0] = total_combos
+
+    theo_probs = {
+        e: (ways_by_contrast.get(e, 0) / total_combos if total_combos > 0 else 0.0)
+        for e in range(min_possible, max_possible + 1)
+    }
+    expected_contrast = round(
+        sum(e * theo_probs[e] for e in range(min_possible, max_possible + 1)), 4
+    )
+    theo_var = sum(
+        ((e - expected_contrast) ** 2) * theo_probs[e]
+        for e in range(min_possible, max_possible + 1)
+    )
+    theo_std = round(math.sqrt(max(0.0, theo_var)), 4)
+
+    counts: dict[int, int] = {}
+    for val in contrasts:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(contrasts)
+    mid = total_draws // 2
+    median_contrast = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_contrast = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_contrast), -v),
+    )
+
+    center = round(expected_contrast)
+    margin = max(1, round((max_possible - min_possible) * 0.15)) if max_possible > min_possible else 0
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in contrasts if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    margin_heavy_draws = sum(1 for v in contrasts if v > center)
+    gap_heavy_draws = sum(1 for v in contrasts if v < center)
+    exact_equilibrium_draws = sum(1 for v in contrasts if v == center)
+
+    chi_square = 0.0
+    for e in range(min_possible, max_possible + 1):
+        exp_cnt = theo_probs[e] * total_draws
+        if exp_cnt > 0:
+            chi_square += ((counts.get(e, 0) - exp_cnt) ** 2) / exp_cnt
+
+    mean_contrast = sum(contrasts) / total_draws
+    se_mean = (math.sqrt(max(0.0, theo_var)) / math.sqrt(total_draws)) if total_draws > 0 else 0.0
+    z_score = round((mean_contrast - expected_contrast) / se_mean, 4) if se_mean > 0 else 0.0
+    recent = contrasts[-10:]
+
+    distribution = []
+    for e in range(min_possible, max_possible + 1):
+        emp_count = counts.get(e, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[e] * 100.0, 2)
+        distribution.append({
+            'edge_gap_contrast': e,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_contrast': min_possible,
+        'max_possible_contrast': max_possible,
+        'mean_edge_gap_contrast': round(mean_contrast, 4),
+        'expected_edge_gap_contrast': expected_contrast,
+        'theoretical_std': theo_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'median_edge_gap_contrast': median_contrast,
+        'mode_edge_gap_contrast': mode_contrast,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'margin_heavy_draws': margin_heavy_draws,
+        'gap_heavy_draws': gap_heavy_draws,
+        'exact_equilibrium_draws': exact_equilibrium_draws,
+        'recent_10_avg_edge_gap_contrast': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_edge_margin': edge_margins[-1],
+        'latest_outer_gap': outer_gaps[-1],
+        'latest_edge_gap_contrast': contrasts[-1],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/min-flank/<game_type>')
 def get_min_flank(game_type):
     """Return minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -6626,6 +6745,27 @@ def get_gap_contrast(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_gap_contrast_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/edge-gap-contrast/<game_type>')
+def get_edge_gap_contrast(game_type):
+    """Return edge-vs-outer-gap contrast ((X_(1)-1)+(N-X_(k))) - ((X_(2)-X_(1))+(X_(k)-X_(k-1))) vs exact odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_edge_gap_contrast_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
