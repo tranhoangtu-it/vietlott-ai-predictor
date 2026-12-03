@@ -3216,6 +3216,35 @@ function initTicketBacktester() {
         });
     }
 
+    const btnMinEdgeShoulder = document.getElementById('btnMinEdgeShoulderBacktest');
+    if (btnMinEdgeShoulder) {
+        btnMinEdgeShoulder.addEventListener('click', async () => {
+            const game = document.getElementById('gameSelect')?.value || 'mega645';
+            btnMinEdgeShoulder.disabled = true;
+            try {
+                const res = await fetchJSON(`/api/min-edge-shoulder/${encodeURIComponent(game)}?limit=500`);
+                const rows = (res.distribution || []).slice(0, 14).map((r) => (
+                    `<tr><td><code>${r.min_edge_shoulder}</code></td><td>${r.draws}</td><td>${r.observed_pct}%</td><td>${r.theoretical_pct}%</td><td>${r.delta_pct >= 0 ? '+' : ''}${r.delta_pct}%</td></tr>`
+                )).join('');
+                const box = document.getElementById('insightsDynamicOutput') || document.getElementById('backtestResultBox');
+                if (box) {
+                    box.innerHTML = `
+                        <div class="stat-summary">
+                            <strong>Lề-khe ngoài tối thiểu chuẩn (min(a<sub>2</sub>-2, N-a<sub>k-1</sub>-1)) — ${game}</strong>
+                            <div>Kỳ gần nhất: <code>${res.latest_min_edge_shoulder}</code> (Trái: ${res.latest_left_edge_shoulder}, Phải: ${res.latest_right_edge_shoulder}) | Trung bình: <code>${res.mean_min_edge_shoulder}</code> (Lý thuyết: <code>${res.expected_min_edge_shoulder}</code>)</div>
+                            <div>Vùng hẹp [${res.tight_band[0]}..${res.tight_band[1]}]: <code>${res.tight_rate_pct}%</code> (LT: ${res.expected_tight_rate_pct}%) | z=${res.z_score}</div>
+                        </div>
+                        <table class="data-table"><thead><tr><th>Min M</th><th>Số kỳ</th><th>Thực tế</th><th>Lý thuyết</th><th>Chênh</th></tr></thead><tbody>${rows}</tbody></table>
+                    `;
+                }
+            } catch (err) {
+                console.error('Min edge-shoulder error:', err);
+            } finally {
+                btnMinEdgeShoulder.disabled = false;
+            }
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
