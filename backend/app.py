@@ -6081,6 +6081,131 @@ def get_third_extremes_sum(game_type):
     return jsonify(payload)
 
 
+def _compute_flank_asymmetry_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute 2-step outer-flank asymmetry |(X_(3)-X_(1)) - (X_(k)-X_(k-2))| vs exact odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    left_flanks = [0 if len(d) < 5 else d[2] - d[0] for d in draws]
+    right_flanks = [0 if len(d) < 5 else d[-1] - d[-3] for d in draws]
+    asymmetries = [abs(lf - rf) for lf, rf in zip(left_flanks, right_flanks)]
+
+    min_possible = 0
+    max_possible = max(0, pool - drawn) if drawn >= 5 and pool >= drawn else 0
+
+    ways_by_asym: dict[int, int] = {a: 0 for a in range(min_possible, max_possible + 1)}
+    if drawn >= 5 and pool >= drawn:
+        max_flank = pool - drawn + 2
+        for left_span in range(2, max_flank + 1):
+            max_right = pool - drawn + 4 - left_span
+            left_ways = left_span - 1
+            for right_span in range(2, max_right + 1):
+                ways = left_ways * (right_span - 1) * math.comb(pool - left_span - right_span, drawn - 4)
+                diff = abs(left_span - right_span)
+                ways_by_asym[diff] = ways_by_asym.get(diff, 0) + ways
+    elif total_combos > 0:
+        ways_by_asym[0] = total_combos
+
+    theo_probs = {
+        a: (ways_by_asym.get(a, 0) / total_combos if total_combos > 0 else 0.0)
+        for a in range(min_possible, max_possible + 1)
+    }
+    expected_asym = round(
+        sum(a * theo_probs[a] for a in range(min_possible, max_possible + 1)), 4
+    )
+
+    counts: dict[int, int] = {}
+    for val in asymmetries:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(asymmetries)
+    mid = total_draws // 2
+    median_asym = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_asym = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_asym), -v),
+    )
+
+    perfect_symmetry_draws = sum(1 for v in asymmetries if v == 0)
+    perfect_symmetry_pct = round((perfect_symmetry_draws / total_draws) * 100.0, 2)
+    theoretical_perfect_symmetry_pct = round(theo_probs.get(0, 0.0) * 100.0, 2)
+    left_heavy_draws = sum(1 for lf, rf in zip(left_flanks, right_flanks) if lf > rf)
+    right_heavy_draws = sum(1 for lf, rf in zip(left_flanks, right_flanks) if rf > lf)
+
+    center = round(expected_asym)
+    margin = max(1, round((max_possible - min_possible) * 0.15))
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in asymmetries if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    recent = asymmetries[-10:]
+
+    distribution = []
+    for a in range(min_possible, max_possible + 1):
+        emp_count = counts.get(a, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[a] * 100.0, 2)
+        distribution.append({
+            'flank_asymmetry': a,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_asymmetry': min_possible,
+        'max_possible_asymmetry': max_possible,
+        'mean_flank_asymmetry': round(sum(asymmetries) / total_draws, 4),
+        'expected_flank_asymmetry': expected_asym,
+        'median_flank_asymmetry': median_asym,
+        'mode_flank_asymmetry': mode_asym,
+        'perfect_symmetry_draws': perfect_symmetry_draws,
+        'perfect_symmetry_pct': perfect_symmetry_pct,
+        'theoretical_perfect_symmetry_pct': theoretical_perfect_symmetry_pct,
+        'left_heavy_draws': left_heavy_draws,
+        'right_heavy_draws': right_heavy_draws,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'recent_10_avg_asymmetry': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_left_flank': left_flanks[-1],
+        'latest_right_flank': right_flanks[-1],
+        'latest_flank_asymmetry': asymmetries[-1],
+        'distribution': distribution,
+    }
+
+
+@app.route('/api/flank-asymmetry/<game_type>')
+def get_flank_asymmetry(game_type):
+    """Return 2-step outer-flank asymmetry |(X_(3)-X_(1)) - (X_(k)-X_(k-2))| distribution vs exact odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_flank_asymmetry_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""

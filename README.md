@@ -121,6 +121,7 @@ python -m unittest discover tests
 | `GET /api/third-edge-margin/<game_type>` | Third-edge max margin (`max(X_(3) - 1, N - X_(k-2))`) distribution, minimum-margin rate, 4-bin quantile chi-square & exact joint order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/third-center-asymmetry/<game_type>` | Third-order center asymmetry (`|X_(3) + X_(k-2) - (N + 1)|`) distribution, exact-symmetry rate, 4-bin quantile chi-square & exact joint order-statistic combinatorial odds (`?limit=`) |
 | `GET /api/third-extremes-sum/<game_type>` | Third-extremes sum (`X_(3) + X_(k-2)`) symmetry distribution, balanced band & exact combinatorial odds (`?limit=`) |
+| `GET /api/flank-asymmetry/<game_type>` | Two-step outer-flank asymmetry (`|(X_(3) - X_(1)) - (X_(k) - X_(k-2))|`) distribution, directional dominance & exact combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
