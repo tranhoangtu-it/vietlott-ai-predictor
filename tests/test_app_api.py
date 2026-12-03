@@ -3292,6 +3292,81 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMinInnerGapBacktest', insights_js)
         self.assertIn('/api/min-inner-gap/', insights_js)
 
+    def test_max_inner_gap_endpoint_computes_exact_exchangeable_odds_and_ui_wiring(self):
+        bad_game = self.client.get('/api/max-inner-gap/invalid645')
+        self.assertEqual(bad_game.status_code, 400)
+
+        bad_limit = self.client.get('/api/max-inner-gap/power655?limit=notanint')
+        self.assertEqual(bad_limit.status_code, 400)
+
+        synth_draws = {
+            'draws': [
+                {'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 2, 3, 4, 5, 6]},      # max(1, 1) = 1
+                {'draw_id': '002', 'date': '2026-01-02', 'numbers': [1, 2, 10, 15, 20, 21]},  # max(8, 5) = 8
+                {'draw_id': '003', 'date': '2026-01-03', 'numbers': [2, 5, 8, 12, 22, 30]},   # max(3, 10) = 10
+                {'draw_id': '004', 'date': '2026-01-04', 'numbers': [3, 4, 9, 10, 11, 12]},   # max(5, 1) = 5
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                empty_resp = self.client.get('/api/max-inner-gap/mega645')
+                self.assertEqual(empty_resp.status_code, 404)
+
+                Path(tmpdir, 'mega645.json').write_text(json.dumps(synth_draws), encoding='utf-8')
+                resp = self.client.get('/api/max-inner-gap/mega645')
+                self.assertEqual(resp.status_code, 200)
+                payload = resp.get_json()
+                self.assertEqual(payload['game_type'], 'mega645')
+                self.assertEqual(payload['total_draws'], 4)
+                self.assertEqual(payload['min_possible_gap'], 1)
+                self.assertEqual(payload['max_possible_gap'], 40)
+                self.assertAlmostEqual(payload['expected_max_inner_gap'], 9.5895, places=4)
+                self.assertAlmostEqual(payload['mean_max_inner_gap'], 6.0, places=4)
+                self.assertEqual(payload['both_inner_shoulders_adjacent_draws'], 1)
+                self.assertAlmostEqual(payload['both_inner_shoulders_adjacent_pct'], 25.0, places=2)
+                self.assertAlmostEqual(payload['theoretical_both_inner_shoulders_adjacent_pct'], 1.52, places=2)
+                self.assertEqual(payload['latest_max_inner_gap'], 5)
+                self.assertEqual(payload['chi_square_df'], 3)
+                self.assertEqual(len(payload['bins']), 4)
+                theo_sum = sum(b['theoretical_pct'] for b in payload['bins'])
+                bin_sum = sum(b['share_pct'] for b in payload['bins'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                self.assertTrue(99.5 <= bin_sum <= 100.5, f'bin_sum={bin_sum}')
+
+                lim_resp = self.client.get('/api/max-inner-gap/mega645?limit=2')
+                self.assertEqual(lim_resp.status_code, 200)
+                self.assertEqual(lim_resp.get_json()['total_draws'], 2)
+
+                Path(tmpdir, 'power655.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'date': '2026-01-01', 'numbers': [1, 3, 12, 24, 38, 50]}]}),
+                    encoding='utf-8',
+                )
+                p655_resp = self.client.get('/api/max-inner-gap/power655')
+                self.assertEqual(p655_resp.status_code, 200)
+                p655 = p655_resp.get_json()
+                self.assertEqual(p655['max_possible_gap'], 50)
+                self.assertAlmostEqual(p655['expected_max_inner_gap'], 11.7357, places=4)
+                self.assertAlmostEqual(p655['theoretical_both_inner_shoulders_adjacent_pct'], 1.01, places=2)
+
+                Path(tmpdir, 'keno.json').write_text(
+                    json.dumps({'draws': [{'draw_id': '001', 'date': '2026-01-01', 'numbers': list(range(1, 40, 2))}]}),
+                    encoding='utf-8',
+                )
+                keno_resp = self.client.get('/api/max-inner-gap/keno')
+                self.assertEqual(keno_resp.status_code, 200)
+                keno = keno_resp.get_json()
+                self.assertEqual(keno['max_possible_gap'], 61)
+                self.assertAlmostEqual(keno['expected_max_inner_gap'], 5.5002, places=4)
+                self.assertAlmostEqual(keno['theoretical_both_inner_shoulders_adjacent_pct'], 6.01, places=2)
+
+        repo_root = Path(__file__).resolve().parents[1]
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMaxInnerGapBacktest"', index_html)
+        self.assertIn('btnMaxInnerGapBacktest', insights_js)
+        self.assertIn('/api/max-inner-gap/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

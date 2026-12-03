@@ -116,6 +116,7 @@ python -m unittest discover tests
 | `GET /api/inner-gaps/<game_type>` | Inner-shoulder gap sum (`(X_(3) - X_(2)) + (X_(k-1) - X_(k-2))`) distribution, both-shoulders-adjacent rate, 4-bin quantile chi-square & exact exchangeable combinatorial odds (`?limit=`) |
 | `GET /api/shoulder-asymmetry/<game_type>` | Inner-shoulder gap asymmetry (`|(X_(3) - X_(2)) - (X_(k-1) - X_(k-2))|`) distribution, symmetric-shoulders rate, 4-bin quantile chi-square & exact exchangeable combinatorial odds (`?limit=`) |
 | `GET /api/min-inner-gap/<game_type>` | Minimum inner-shoulder gap (`min(X_(3) - X_(2), X_(k-1) - X_(k-2))`) distribution, inner-shoulder-adjacent rate, 4-bin quantile chi-square & exact exchangeable combinatorial odds (`?limit=`) |
+| `GET /api/max-inner-gap/<game_type>` | Maximum inner-shoulder gap (`max(X_(3) - X_(2), X_(k-1) - X_(k-2))`) distribution, both-shoulders-adjacent rate, 4-bin quantile chi-square & exact inclusion-exclusion odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)

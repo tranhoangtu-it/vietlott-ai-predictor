@@ -2388,6 +2388,60 @@ function initTicketBacktester() {
         });
     }
 
+    const btnMaxInnerGap = document.getElementById('btnMaxInnerGapBacktest');
+    if (btnMaxInnerGap) {
+        btnMaxInnerGap.addEventListener('click', async () => {
+            const spec = BACKTEST_SPECS[gameSel.value] || BACKTEST_SPECS.power655;
+            const minGap = spec.pick >= 3 ? 1 : 0;
+            const maxGap = spec.pick >= 5 ? spec.pool - spec.pick + 1 : 1;
+            const fallback = Math.max(
+                minGap,
+                Math.min(maxGap, Math.round((spec.pool + 1) / (spec.pick + 1))),
+            );
+            const targetGap = await resolveOuterGapTarget(
+                '/api/max-inner-gap/',
+                'expected_max_inner_gap',
+                spec,
+                minGap,
+                maxGap,
+                fallback,
+            );
+
+            const picked = [];
+            if (spec.pick >= 5) {
+                const gExtra = Math.max(0, targetGap - 1);
+                const rem = Math.max(0, (spec.pool - spec.pick) - gExtra);
+                const edge = Math.floor(rem / 4);
+                const remAfterEdges = rem - 2 * edge;
+                const coreSteps = spec.pick - 5;
+                const wing = coreSteps > 0 ? Math.floor(remAfterEdges / 4) : Math.floor(remAfterEdges / 2);
+                const midExtra = coreSteps > 0 ? (remAfterEdges - 2 * wing) : 0;
+
+                const x1 = 1 + edge;
+                const x2 = x1 + 1 + wing;
+                const x3 = x2 + 1 + gExtra;
+                picked.push(x1, x2, x3);
+
+                let cur = x3;
+                if (coreSteps > 0) {
+                    const base = Math.floor(midExtra / coreSteps);
+                    const extra = midExtra % coreSteps;
+                    for (let i = 0; i < coreSteps; i++) {
+                        cur += 1 + base + (i < extra ? 1 : 0);
+                        picked.push(cur);
+                    }
+                }
+                const xPrev1 = cur + 1;
+                const xk = xPrev1 + 1 + wing;
+                picked.push(xPrev1, xk);
+            } else {
+                for (let n = 1; n <= spec.pick; n++) picked.push(n);
+            }
+            input.value = picked.join(', ');
+            await runClientTicketBacktest();
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

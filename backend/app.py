@@ -5633,6 +5633,75 @@ def get_min_inner_gap(game_type):
     return _serve_outer_gap_stats(game_type, _compute_min_inner_gap_stats)
 
 
+def _compute_max_inner_gap_stats(pool, drawn, draws):
+    """Exact exchangeable law of M_inner = max(X_(3)-X_(2), X_(k-1)-X_(k-2)) vs observed."""
+    total_combos = _comb_safe(pool, drawn)
+    if drawn < 5:
+        min_possible = 1 if drawn >= 3 else 0
+        max_possible = max(min_possible, pool - drawn + 1) if drawn >= 3 else 0
+        ways_by_gap = (
+            {
+                g: _comb_safe(pool - g + 1, drawn) - _comb_safe(pool - g, drawn)
+                for g in range(1, max_possible + 1)
+            }
+            if drawn == 4
+            else {0: total_combos}
+        )
+    else:
+        min_possible = 1
+        max_possible = pool - drawn + 1
+
+        def _ways_ge(g):
+            if g <= 1:
+                return total_combos
+            t = g - 1
+            return 2 * _comb_safe(pool - t, drawn) - _comb_safe(pool - 2 * t, drawn)
+
+        ways_by_gap = {g: _ways_ge(g) - _ways_ge(g + 1) for g in range(min_possible, max_possible + 1)}
+
+    gaps = []
+    for draw in draws:
+        raw_nums = draw.get('numbers', []) if isinstance(draw, dict) else draw
+        nums = sorted(int(x) for x in (raw_nums or [])[:drawn])
+        if len(nums) != drawn:
+            continue
+        if drawn < 3:
+            gaps.append(0)
+        elif drawn == 4:
+            gaps.append(nums[2] - nums[1])
+        else:
+            gaps.append(max(nums[2] - nums[1], nums[-2] - nums[-3]))
+
+    summary = _summarize_outer_gap_stats(
+        pool,
+        drawn,
+        draws,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        'max_inner_gap',
+        'both_inner_shoulders_adjacent',
+        special_value=1,
+    )
+    _append_quantile_bins_and_chi_square(
+        summary,
+        gaps,
+        min_possible,
+        max_possible,
+        ways_by_gap,
+        len(gaps),
+        total_combos,
+    )
+    return summary
+
+
+@app.route('/api/max-inner-gap/<game_type>')
+def get_max_inner_gap(game_type):
+    """Return max inner-shoulder gap max(X_(3)-X_(2), X_(k-1)-X_(k-2)) vs exact exchangeable odds."""
+    return _serve_outer_gap_stats(game_type, _compute_max_inner_gap_stats)
+
+
 @app.route('/api/summary')
 def get_summary():
     """Return lightweight per-game dataset counts, latest draws, and minimum-jackpot economics."""
