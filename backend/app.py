@@ -6786,6 +6786,117 @@ def _compute_margin_shoulder_contrast_stats(pool: int, drawn: int, draws: list[l
     }
 
 
+def _compute_margin_shoulder_sum_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute combined margin + shoulder-gap sum ((X_(1)-1)+(N-X_(k))) + ((X_(3)-X_(2))+(X_(k-1)-X_(k-2))) vs exact Vandermonde odds."""
+    total_draws = len(draws)
+    total_combos = math.comb(pool, drawn) if pool >= drawn else 0
+    valid_k = drawn >= 5 and pool >= drawn
+
+    edge_margins = [0 if len(d) < 5 else (d[0] - 1) + (pool - d[-1]) for d in draws]
+    shoulder_gaps = [0 if len(d) < 5 else (d[2] - d[1]) + (d[-2] - d[-3]) for d in draws]
+    sums = [m + b for m, b in zip(edge_margins, shoulder_gaps)]
+
+    min_possible = 2 if valid_k else 0
+    max_possible = (pool - drawn + 2) if valid_k else 0
+
+    ways_by_sum: dict[int, int] = {}
+    if valid_k:
+        for s_val in range(min_possible, max_possible + 1):
+            ways_by_sum[s_val] = math.comb(s_val + 1, 3) * math.comb(pool - 2 - s_val, drawn - 4)
+    elif total_combos > 0:
+        ways_by_sum[0] = total_combos
+
+    theo_probs = {
+        s: (ways_by_sum.get(s, 0) / total_combos if total_combos > 0 else 0.0)
+        for s in range(min_possible, max_possible + 1)
+    }
+    expected_sum = round(
+        sum(s * theo_probs[s] for s in range(min_possible, max_possible + 1)), 4
+    )
+    theo_var = sum(
+        ((s - expected_sum) ** 2) * theo_probs[s]
+        for s in range(min_possible, max_possible + 1)
+    )
+    theo_std = round(math.sqrt(max(0.0, theo_var)), 4)
+
+    counts: dict[int, int] = {}
+    for val in sums:
+        counts[val] = counts.get(val, 0) + 1
+
+    sorted_vals = sorted(sums)
+    mid = total_draws // 2
+    median_sum = (
+        float(sorted_vals[mid])
+        if total_draws % 2 == 1
+        else round((sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0, 2)
+    )
+    mode_sum = max(
+        range(min_possible, max_possible + 1),
+        key=lambda v: (counts.get(v, 0), -abs(v - expected_sum), -v),
+    )
+
+    center = round(expected_sum)
+    margin = max(1, round((max_possible - min_possible) * 0.15)) if max_possible > min_possible else 0
+    band_low = max(min_possible, center - margin)
+    band_high = min(max_possible, center + margin)
+
+    balanced_draws = sum(1 for v in sums if band_low <= v <= band_high)
+    theo_balanced = sum(theo_probs.get(v, 0.0) for v in range(band_low, band_high + 1))
+    wide_draws = sum(1 for v in sums if v > band_high)
+    compact_draws = sum(1 for v in sums if v < band_low)
+
+    chi_square = 0.0
+    for s in range(min_possible, max_possible + 1):
+        exp_cnt = theo_probs[s] * total_draws
+        if exp_cnt > 0:
+            chi_square += ((counts.get(s, 0) - exp_cnt) ** 2) / exp_cnt
+
+    mean_sum = sum(sums) / total_draws
+    se_mean = (math.sqrt(max(0.0, theo_var)) / math.sqrt(total_draws)) if total_draws > 0 else 0.0
+    z_score = round((mean_sum - expected_sum) / se_mean, 4) if se_mean > 0 else 0.0
+    recent = sums[-10:]
+
+    distribution = []
+    for s in range(min_possible, max_possible + 1):
+        emp_count = counts.get(s, 0)
+        emp_pct = round((emp_count / total_draws) * 100.0, 2)
+        theo_pct = round(theo_probs[s] * 100.0, 2)
+        distribution.append({
+            'margin_shoulder_sum': s,
+            'draws': emp_count,
+            'share_pct': emp_pct,
+            'theoretical_pct': theo_pct,
+            'delta_pct': round(emp_pct - theo_pct, 2),
+        })
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_sum': min_possible,
+        'max_possible_sum': max_possible,
+        'mean_margin_shoulder_sum': round(mean_sum, 4),
+        'expected_margin_shoulder_sum': expected_sum,
+        'theoretical_std': theo_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'median_margin_shoulder_sum': median_sum,
+        'mode_margin_shoulder_sum': mode_sum,
+        'balanced_band': [band_low, band_high],
+        'balanced_draws': balanced_draws,
+        'balanced_pct': round((balanced_draws / total_draws) * 100.0, 2),
+        'theoretical_balanced_pct': round(theo_balanced * 100.0, 2),
+        'wide_draws': wide_draws,
+        'compact_draws': compact_draws,
+        'recent_10_avg_margin_shoulder_sum': round(sum(recent) / len(recent), 4),
+        'latest_draw': list(draws[-1]),
+        'latest_edge_margin': edge_margins[-1],
+        'latest_shoulder_gap': shoulder_gaps[-1],
+        'latest_margin_shoulder_sum': sums[-1],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/min-flank/<game_type>')
 def get_min_flank(game_type):
     """Return minimum 2-step outer-flank span min(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -6906,6 +7017,27 @@ def get_margin_shoulder_contrast(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_margin_shoulder_contrast_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/margin-shoulder-sum/<game_type>')
+def get_margin_shoulder_sum(game_type):
+    """Return combined margin + shoulder-gap sum ((X_(1)-1)+(N-X_(k))) + ((X_(3)-X_(2))+(X_(k-1)-X_(k-2))) vs exact Vandermonde odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_margin_shoulder_sum_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
