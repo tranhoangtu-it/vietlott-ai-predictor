@@ -3158,6 +3158,35 @@ function initTicketBacktester() {
         });
     }
 
+    const btnEdgeShoulderAsymmetry = document.getElementById('btnEdgeShoulderAsymmetryBacktest');
+    if (btnEdgeShoulderAsymmetry) {
+        btnEdgeShoulderAsymmetry.addEventListener('click', async () => {
+            const game = document.getElementById('gameSelect')?.value || 'mega645';
+            btnEdgeShoulderAsymmetry.disabled = true;
+            try {
+                const res = await fetchJSON(`/api/edge-shoulder-asymmetry/${encodeURIComponent(game)}?limit=500`);
+                const rows = (res.distribution || []).slice(0, 14).map((r) => (
+                    `<tr><td><code>${r.asymmetry >= 0 ? '+' : ''}${r.asymmetry}</code></td><td>${r.draws}</td><td>${r.observed_pct}%</td><td>${r.theoretical_pct}%</td><td>${r.delta_pct >= 0 ? '+' : ''}${r.delta_pct}%</td></tr>`
+                )).join('');
+                const box = document.getElementById('insightsDynamicOutput') || document.getElementById('backtestResultBox');
+                if (box) {
+                    box.innerHTML = `
+                        <div class="stat-summary">
+                            <strong>Độ lệch lề-khe kề chuẩn ((a<sub>2</sub>-2) - (N-a<sub>k-1</sub>-1)) — ${game}</strong>
+                            <div>Kỳ gần nhất: <code>${res.latest_asymmetry >= 0 ? '+' : ''}${res.latest_asymmetry}</code> (Trái: ${res.latest_left_edge_shoulder}, Phải: ${res.latest_right_edge_shoulder}) | Trung bình: <code>${res.mean_asymmetry}</code> (Lý thuyết: <code>${res.expected_asymmetry}</code>)</div>
+                            <div>Lệch trái (&gt;0): <code>${res.left_heavy_pct}%</code> | Lệch phải (&lt;0): <code>${res.right_heavy_pct}%</code> | Cân bằng (|D|&le;3): <code>${res.balanced_rate_pct}%</code> (LT: ${res.expected_balanced_rate_pct}%) | z=${res.z_score}</div>
+                        </div>
+                        <table class="data-table"><thead><tr><th>Độ lệch D</th><th>Số kỳ</th><th>Thực tế</th><th>Lý thuyết</th><th>Chênh</th></tr></thead><tbody>${rows}</tbody></table>
+                    `;
+                }
+            } catch (err) {
+                console.error('Edge-shoulder asymmetry error:', err);
+            } finally {
+                btnEdgeShoulderAsymmetry.disabled = false;
+            }
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }

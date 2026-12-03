@@ -6918,6 +6918,111 @@ def get_min_flank(game_type):
     return jsonify(payload)
 
 
+def _compute_edge_shoulder_asymmetry_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute exact combinatorial distribution and asymmetry statistics for (a_2 - 2) - (N - a_{k-1} - 1)."""
+    d_min = -(pool - drawn)
+    d_max = pool - drawn
+    total_draws = len(draws)
+    values = [int(d[1] + d[-2] - pool - 1) for d in draws]
+    left_shoulders = [int(d[1] - 2) for d in draws]
+    right_shoulders = [int(pool - d[-2] - 1) for d in draws]
+
+    obs_counts: dict[int, int] = {}
+    for val in values:
+        obs_counts[val] = obs_counts.get(val, 0) + 1
+
+    total_combos = math.comb(pool, drawn)
+    pmf: dict[int, float] = {}
+    if total_combos > 0 and drawn >= 4:
+        for a2 in range(2, pool - drawn + 3):
+            left_ways = a2 - 1
+            for am2 in range(a2 + drawn - 3, pool):
+                inner_ways = math.comb(am2 - a2 - 1, drawn - 4)
+                right_ways = pool - am2
+                ways = left_ways * inner_ways * right_ways
+                diff_val = a2 + am2 - pool - 1
+                pmf[diff_val] = pmf.get(diff_val, 0.0) + (ways / total_combos)
+
+    expected_mean = round(sum(v * p for v, p in pmf.items()), 6)
+    expected_var = sum(((v - expected_mean) ** 2) * p for v, p in pmf.items())
+    expected_std = round(math.sqrt(max(expected_var, 0.0)), 4)
+
+    expected_left_pct = round(sum(p for v, p in pmf.items() if v > 0) * 100.0, 4)
+    expected_right_pct = round(sum(p for v, p in pmf.items() if v < 0) * 100.0, 4)
+    expected_tie_pct = round(pmf.get(0, 0.0) * 100.0, 4)
+    expected_balanced_pct = round(sum(p for v, p in pmf.items() if abs(v) <= 3) * 100.0, 4)
+
+    left_heavy_draws = sum(1 for v in values if v > 0)
+    right_heavy_draws = sum(1 for v in values if v < 0)
+    tie_draws = sum(1 for v in values if v == 0)
+    balanced_draws = sum(1 for v in values if abs(v) <= 3)
+
+    chi_square = 0.0
+    distribution = []
+    for v in range(d_min, d_max + 1):
+        obs = obs_counts.get(v, 0)
+        theo_prob = pmf.get(v, 0.0)
+        exp_count = total_draws * theo_prob
+        if exp_count > 0:
+            chi_square += ((obs - exp_count) ** 2) / exp_count
+        obs_pct = (obs / total_draws * 100.0) if total_draws > 0 else 0.0
+        theo_pct = theo_prob * 100.0
+        distribution.append({
+            'asymmetry': v,
+            'draws': obs,
+            'observed_pct': round(obs_pct, 4),
+            'theoretical_pct': round(theo_pct, 4),
+            'delta_pct': round(obs_pct - theo_pct, 4),
+            'expected_draws': round(exp_count, 2),
+        })
+
+    sorted_vals = sorted(values)
+    mid = total_draws // 2
+    if total_draws == 0:
+        median_val = 0.0
+    elif total_draws % 2 == 1:
+        median_val = float(sorted_vals[mid])
+    else:
+        median_val = (sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0
+
+    obs_mean = (sum(values) / total_draws) if total_draws > 0 else 0.0
+    z_score = 0.0
+    if total_draws > 0 and expected_std > 0:
+        z_score = round((obs_mean - expected_mean) / (expected_std / math.sqrt(total_draws)), 4)
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_asymmetry': d_min,
+        'max_possible_asymmetry': d_max,
+        'mean_asymmetry': round(obs_mean, 4),
+        'median_asymmetry': round(median_val, 4),
+        'expected_asymmetry': round(expected_mean, 4),
+        'expected_std': expected_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'left_heavy_draws': left_heavy_draws,
+        'right_heavy_draws': right_heavy_draws,
+        'tie_draws': tie_draws,
+        'balanced_draws': balanced_draws,
+        'left_heavy_pct': round((left_heavy_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'right_heavy_pct': round((right_heavy_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'tie_pct': round((tie_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'balanced_rate_pct': round((balanced_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'expected_left_heavy_pct': expected_left_pct,
+        'expected_right_heavy_pct': expected_right_pct,
+        'expected_tie_pct': expected_tie_pct,
+        'expected_balanced_rate_pct': expected_balanced_pct,
+        'latest_draw': draws[-1],
+        'latest_left_edge_shoulder': left_shoulders[-1],
+        'latest_right_edge_shoulder': right_shoulders[-1],
+        'latest_asymmetry': values[-1],
+        'recent_asymmetries': values[-12:],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/max-flank/<game_type>')
 def get_max_flank(game_type):
     """Return maximum 2-step outer-flank span max(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -7038,6 +7143,27 @@ def get_margin_shoulder_sum(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_margin_shoulder_sum_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/edge-shoulder-asymmetry/<game_type>')
+def get_edge_shoulder_asymmetry(game_type):
+    """Return left-vs-right outer edge+shoulder asymmetry (a_2 - 2) - (N - a_{k-1} - 1) vs exact symmetric odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_edge_shoulder_asymmetry_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()
