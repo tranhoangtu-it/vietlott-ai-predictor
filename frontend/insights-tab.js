@@ -3274,6 +3274,35 @@ function initTicketBacktester() {
         });
     }
 
+    const btnEdgeShoulderAbsAsymmetry = document.getElementById('btnEdgeShoulderAbsAsymmetryBacktest');
+    if (btnEdgeShoulderAbsAsymmetry) {
+        btnEdgeShoulderAbsAsymmetry.addEventListener('click', async () => {
+            const game = document.getElementById('gameSelect')?.value || 'mega645';
+            btnEdgeShoulderAbsAsymmetry.disabled = true;
+            try {
+                const res = await fetchJSON(`/api/edge-shoulder-abs-asymmetry/${encodeURIComponent(game)}?limit=500`);
+                const rows = (res.distribution || []).slice(0, 14).map((r) => (
+                    `<tr><td><code>${r.edge_shoulder_abs_asymmetry}</code></td><td>${r.draws}</td><td>${r.observed_pct}%</td><td>${r.theoretical_pct}%</td><td>${r.delta_pct >= 0 ? '+' : ''}${r.delta_pct}%</td></tr>`
+                )).join('');
+                const box = document.getElementById('insightsDynamicOutput') || document.getElementById('backtestResultBox');
+                if (box) {
+                    box.innerHTML = `
+                        <div class="stat-summary">
+                            <strong>Độ lệch tuyệt đối lề-khe ngoài (|(a<sub>2</sub>-2) - (N-a<sub>k-1</sub>-1)|) — ${game}</strong>
+                            <div>Kỳ gần nhất: <code>${res.latest_edge_shoulder_abs_asymmetry}</code> (Trái: ${res.latest_left_edge_shoulder}, Phải: ${res.latest_right_edge_shoulder}) | Trung bình: <code>${res.mean_edge_shoulder_abs_asymmetry}</code> (Lý thuyết: <code>${res.expected_edge_shoulder_abs_asymmetry}</code>)</div>
+                            <div>Vùng cân bằng [${res.balanced_band[0]}..${res.balanced_band[1]}]: <code>${res.balanced_rate_pct}%</code> (LT: ${res.expected_balanced_rate_pct}%) | z=${res.z_score}</div>
+                        </div>
+                        <table class="data-table"><thead><tr><th>Độ lệch |D|</th><th>Số kỳ</th><th>Thực tế</th><th>Lý thuyết</th><th>Chênh</th></tr></thead><tbody>${rows}</tbody></table>
+                    `;
+                }
+            } catch (err) {
+                console.error('Edge-shoulder abs asymmetry error:', err);
+            } finally {
+                btnEdgeShoulderAbsAsymmetry.disabled = false;
+            }
+        });
+    }
+
     if (btnProfile) {
         btnProfile.addEventListener('click', () => runClientTicketProfile());
     }
