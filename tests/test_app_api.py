@@ -4112,6 +4112,84 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnEdgeGapContrastBacktest', insights_js)
         self.assertIn('/api/edge-gap-contrast/', insights_js)
 
+    def test_margin_shoulder_contrast_endpoint_and_exact_combinatorics(self):
+        import itertools
+        from backend.app import _compute_margin_shoulder_contrast_stats
+
+        self.assertEqual(self.client.get('/api/margin-shoulder-contrast/unknown').status_code, 400)
+        self.assertEqual(self.client.get('/api/margin-shoulder-contrast/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/margin-shoulder-contrast/mega645?limit=5001').status_code, 400)
+
+        for n_pool, k_draw in [(10, 5), (10, 6), (12, 7)]:
+            all_draws = [list(c) for c in itertools.combinations(range(1, n_pool + 1), k_draw)]
+            bf_stats = _compute_margin_shoulder_contrast_stats(n_pool, k_draw, all_draws)
+            self.assertEqual(bf_stats['mean_margin_shoulder_contrast'], -2.0)
+            self.assertEqual(bf_stats['expected_margin_shoulder_contrast'], -2.0)
+            self.assertAlmostEqual(bf_stats['chi_square'], 0.0, places=4)
+            self.assertTrue(
+                all(abs(row['delta_pct']) <= 0.02 for row in bf_stats['distribution']),
+                f'Combinatorial mismatch on N={n_pool}, k={k_draw}: {bf_stats["distribution"]}',
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/margin-shoulder-contrast/mega645').status_code, 404)
+
+                # edge = (d[0]-1)+(45-d[-1]), shoulder = (d[2]-d[1])+(d[-2]-d[-3])
+                # draw 001: edge=1+0=1, shoulder=(7-3)+(43-35)=12 -> -11
+                # draw 002: edge=0+0=0, shoulder=(9-5)+(41-31)=14 -> -14
+                # draw 003: edge=1+1=2, shoulder=(13-9)+(38-24)=18 -> -16
+                draws = [
+                    {'draw_id': '001', 'numbers': [2, 3, 7, 35, 43, 45]},
+                    {'draw_id': '002', 'numbers': [1, 5, 9, 31, 41, 45]},
+                    {'draw_id': '003', 'numbers': [2, 9, 13, 24, 38, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/margin-shoulder-contrast/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_contrast'], -41)
+                self.assertEqual(data['max_possible_contrast'], 37)
+                self.assertEqual(data['expected_margin_shoulder_contrast'], -2.0)
+                self.assertEqual(data['latest_edge_margin'], 2)
+                self.assertEqual(data['latest_shoulder_gap'], 18)
+                self.assertEqual(data['latest_margin_shoulder_contrast'], -16)
+                self.assertAlmostEqual(data['mean_margin_shoulder_contrast'], round(-41 / 3, 4), places=4)
+                self.assertEqual(data['median_margin_shoulder_contrast'], -14.0)
+                self.assertEqual(data['shoulder_heavy_draws'], 3)
+                self.assertEqual(data['margin_heavy_draws'], 0)
+                self.assertEqual(data['latest_draw'], [2, 9, 13, 24, 38, 44])
+                row_neg14 = next(r for r in data['distribution'] if r['margin_shoulder_contrast'] == -14)
+                self.assertEqual(row_neg14['draws'], 1)
+
+                limited = self.client.get('/api/margin-shoulder-contrast/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_margin_shoulder_contrast'], -15.0)
+
+        for game, exp_min, exp_max in [('power655', -51, 47), ('power535', -32, 28), ('keno', -62, 58)]:
+            live_res = self.client.get(f'/api/margin-shoulder-contrast/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_contrast'], exp_min)
+                self.assertEqual(live_data['max_possible_contrast'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMarginShoulderContrastBacktest"', index_html)
+        self.assertIn('btnMarginShoulderContrastBacktest', insights_js)
+        self.assertIn('/api/margin-shoulder-contrast/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

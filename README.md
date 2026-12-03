@@ -127,6 +127,7 @@ python -m unittest discover tests
 | `GET /api/flank-sum/<game_type>` | Combined two-step outer-flank sum (`(X_(3) - X_(1)) + (X_(k) - X_(k-2))`) distribution, balanced band & exact closed-form combinatorial odds (`?limit=`) |
 | `GET /api/gap-contrast/<game_type>` | Outer-vs-inner gap contrast (`((X_(2) - X_(1)) + (X_(k) - X_(k-1))) - ((X_(3) - X_(2)) + (X_(k-1) - X_(k-2)))`) distribution, balanced band & exact joint combinatorial odds (`?limit=`) |
 | `GET /api/edge-gap-contrast/<game_type>` | Edge-vs-outer-gap contrast (`((X_(1) - 1) + (N - X_(k))) - ((X_(2) - X_(1)) + (X_(k) - X_(k-1)))`) distribution, universal mean `-2.0` & exact joint combinatorial odds (`?limit=`) |
+| `GET /api/margin-shoulder-contrast/<game_type>` | Margin-vs-shoulder-gap contrast (`((X_(1) - 1) + (N - X_(k))) - ((X_(3) - X_(2)) + (X_(k-1) - X_(k-2)))`) distribution, universal mean `-2.0` & exact joint combinatorial odds (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
