@@ -3751,6 +3751,75 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnFlankAsymmetryBacktest', insights_js)
         self.assertIn('/api/flank-asymmetry/', insights_js)
 
+    def test_min_flank_endpoint_computes_exact_combinatorial_odds_and_ui_wiring(self):
+        import itertools
+        from backend.app import _compute_min_flank_stats
+
+        self.assertEqual(self.client.get('/api/min-flank/invalid_game').status_code, 400)
+        self.assertEqual(self.client.get('/api/min-flank/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/min-flank/mega645?limit=5001').status_code, 400)
+
+        for n_pool, k_draw in [(10, 5), (10, 6), (12, 7)]:
+            all_draws = [list(c) for c in itertools.combinations(range(1, n_pool + 1), k_draw)]
+            bf_stats = _compute_min_flank_stats(n_pool, k_draw, all_draws)
+            self.assertEqual(bf_stats['mean_min_flank'], bf_stats['expected_min_flank'])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/min-flank/mega645').status_code, 404)
+
+                # min_flank = min(d[2]-d[0], d[-1]-d[-3]): min(2, 14)=2, min(10, 14)=10, min(16, 6)=6
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 2, 3, 30, 38, 44]},
+                    {'draw_id': '002', 'numbers': [1, 5, 11, 31, 41, 45]},
+                    {'draw_id': '003', 'numbers': [2, 9, 18, 38, 41, 44]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/min-flank/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_flank'], 2)
+                self.assertEqual(data['max_possible_flank'], 21)
+                self.assertAlmostEqual(data['mean_min_flank'], round((2 + 10 + 6) / 3, 4), places=4)
+                self.assertEqual(data['median_min_flank'], 6.0)
+                self.assertEqual(data['tight_cluster_draws'], 1)
+                self.assertEqual(data['latest_left_flank'], 16)
+                self.assertEqual(data['latest_right_flank'], 6)
+                self.assertEqual(data['latest_min_flank'], 6)
+                self.assertEqual(data['latest_draw'], [2, 9, 18, 38, 41, 44])
+                theo_sum = sum(r['theoretical_pct'] for r in data['distribution'])
+                self.assertTrue(99.5 <= theo_sum <= 100.5, f'theo_sum={theo_sum}')
+                row2 = next(r for r in data['distribution'] if r['min_flank'] == 2)
+                self.assertEqual(row2['draws'], 1)
+
+                limited = self.client.get('/api/min-flank/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                lim_data = limited.get_json()
+                self.assertEqual(lim_data['total_draws'], 2)
+                self.assertEqual(lim_data['mean_min_flank'], 8.0)
+
+        for game, exp_max in [('power655', 26), ('power535', 17), ('keno', 32)]:
+            live_res = self.client.get(f'/api/min-flank/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_flank'], 2)
+                self.assertEqual(live_data['max_possible_flank'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMinFlankBacktest"', index_html)
+        self.assertIn('btnMinFlankBacktest', insights_js)
+        self.assertIn('/api/min-flank/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()
