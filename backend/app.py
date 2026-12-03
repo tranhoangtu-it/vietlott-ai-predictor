@@ -7219,6 +7219,110 @@ def _compute_min_edge_shoulder_stats(pool: int, drawn: int, draws: list[list[int
     }
 
 
+def _max_edge_shoulder_counts(pool: int, drawn: int) -> dict[int, int]:
+    """Compute exact combinatorial draw counts for max(a_2 - 2, N - a_{k-1} - 1)."""
+    max_sum = max(0, pool - drawn)
+    if drawn < 4 or math.comb(pool, drawn) <= 0:
+        return {}
+    counts: dict[int, int] = {}
+    for m in range(max_sum + 1):
+        count = 0
+        if 2 * m <= max_sum:
+            count += (m + 1) ** 2 * math.comb(pool - 4 - 2 * m, drawn - 4)
+        upper_r = min(m - 1, max_sum - m)
+        for r in range(0, upper_r + 1):
+            count += 2 * (m + 1) * (r + 1) * math.comb(pool - 4 - m - r, drawn - 4)
+        counts[m] = count
+    return counts
+
+
+def _compute_max_edge_shoulder_stats(pool: int, drawn: int, draws: list[list[int]]) -> dict:
+    """Compute exact combinatorial distribution and statistics for max(a_2 - 2, N - a_{k-1} - 1)."""
+    m_min = 0
+    m_max = max(0, pool - drawn)
+    total_draws = len(draws)
+    left_shoulders = [int(d[1] - 2) for d in draws]
+    right_shoulders = [int(pool - d[-2] - 1) for d in draws]
+    values = [max(l_val, r_val) for l_val, r_val in zip(left_shoulders, right_shoulders)]
+
+    obs_counts: dict[int, int] = {}
+    for val in values:
+        obs_counts[val] = obs_counts.get(val, 0) + 1
+
+    total_combos = math.comb(pool, drawn)
+    raw_counts = _max_edge_shoulder_counts(pool, drawn)
+    pmf = {m: raw_counts.get(m, 0) / total_combos for m in range(m_min, m_max + 1)} if total_combos > 0 else {}
+
+    expected_mean = round(sum(m * p for m, p in pmf.items()), 4)
+    expected_var = sum(((m - expected_mean) ** 2) * p for m, p in pmf.items())
+    expected_std = round(math.sqrt(max(expected_var, 0.0)), 4)
+
+    band_low = math.floor(expected_mean)
+    band_high = m_max
+    expected_wide_pct = round(
+        sum(p for m, p in pmf.items() if band_low <= m <= band_high) * 100.0,
+        4,
+    )
+    wide_draws = sum(1 for v in values if band_low <= v <= band_high)
+
+    chi_square = 0.0
+    distribution = []
+    for m in range(m_min, m_max + 1):
+        obs = obs_counts.get(m, 0)
+        theo_prob = pmf.get(m, 0.0)
+        exp_count = total_draws * theo_prob
+        if exp_count > 0:
+            chi_square += ((obs - exp_count) ** 2) / exp_count
+        obs_pct = (obs / total_draws * 100.0) if total_draws > 0 else 0.0
+        theo_pct = theo_prob * 100.0
+        distribution.append({
+            'max_edge_shoulder': m,
+            'draws': obs,
+            'observed_pct': round(obs_pct, 4),
+            'theoretical_pct': round(theo_pct, 4),
+            'delta_pct': round(obs_pct - theo_pct, 4),
+            'expected_draws': round(exp_count, 2),
+        })
+
+    sorted_vals = sorted(values)
+    mid = total_draws // 2
+    if total_draws == 0:
+        median_val = 0.0
+    elif total_draws % 2 == 1:
+        median_val = float(sorted_vals[mid])
+    else:
+        median_val = (sorted_vals[mid - 1] + sorted_vals[mid]) / 2.0
+
+    obs_mean = (sum(values) / total_draws) if total_draws > 0 else 0.0
+    z_score = 0.0
+    if total_draws > 0 and expected_std > 0:
+        z_score = round((obs_mean - expected_mean) / (expected_std / math.sqrt(total_draws)), 4)
+
+    return {
+        'total_draws': total_draws,
+        'pool_size': pool,
+        'numbers_drawn': drawn,
+        'min_possible_value': m_min,
+        'max_possible_value': m_max,
+        'mean_max_edge_shoulder': round(obs_mean, 4),
+        'median_max_edge_shoulder': round(median_val, 4),
+        'expected_max_edge_shoulder': expected_mean,
+        'expected_std': expected_std,
+        'z_score': z_score,
+        'chi_square': round(chi_square, 4),
+        'wide_band': [band_low, band_high],
+        'wide_draws': wide_draws,
+        'wide_rate_pct': round((wide_draws / total_draws * 100.0) if total_draws > 0 else 0.0, 2),
+        'expected_wide_rate_pct': expected_wide_pct,
+        'latest_draw': draws[-1],
+        'latest_left_edge_shoulder': left_shoulders[-1],
+        'latest_right_edge_shoulder': right_shoulders[-1],
+        'latest_max_edge_shoulder': values[-1],
+        'recent_max_edge_shoulders': values[-12:],
+        'distribution': distribution,
+    }
+
+
 @app.route('/api/max-flank/<game_type>')
 def get_max_flank(game_type):
     """Return maximum 2-step outer-flank span max(X_(3)-X_(1), X_(k)-X_(k-2)) vs exact odds."""
@@ -7402,6 +7506,27 @@ def get_min_edge_shoulder(game_type):
         return jsonify({'error': f'No draw history available for {game_type}'}), 404
 
     payload = _compute_min_edge_shoulder_stats(pool, drawn, draws)
+    payload['game_type'] = game_type
+    payload['limit'] = limit
+    payload['generated_at'] = datetime.now().isoformat()
+    return jsonify(payload)
+
+
+@app.route('/api/max-edge-shoulder/<game_type>')
+def get_max_edge_shoulder(game_type):
+    """Return exact maximum outer edge+shoulder span max(a_2 - 2, N - a_{k-1} - 1) distribution vs exact combinatorial odds."""
+    if err := _validate_game_type(game_type, set(GAME_SPECS)):
+        return err
+
+    limit, limit_err = _parse_limit_param(request.args.get('limit'), maximum=5000)
+    if limit_err is not None:
+        return limit_err
+
+    pool, drawn, draws = _load_valid_sorted_draws(game_type, limit)
+    if not draws:
+        return jsonify({'error': f'No draw history available for {game_type}'}), 404
+
+    payload = _compute_max_edge_shoulder_stats(pool, drawn, draws)
     payload['game_type'] = game_type
     payload['limit'] = limit
     payload['generated_at'] = datetime.now().isoformat()

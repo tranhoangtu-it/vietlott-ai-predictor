@@ -4508,6 +4508,86 @@ class AppApiTests(unittest.TestCase):
         self.assertIn('btnMinEdgeShoulderBacktest', insights_js)
         self.assertIn('/api/min-edge-shoulder/', insights_js)
 
+    def test_max_edge_shoulder_endpoint_and_exact_combinatorics(self):
+        """Max edge+shoulder endpoint should match exact order-statistic combinatorics across max(a_2-2, N-a_{k-1}-1)."""
+        import itertools
+        from backend.app import _compute_max_edge_shoulder_stats
+
+        self.assertEqual(self.client.get('/api/max-edge-shoulder/unknown').status_code, 400)
+        self.assertEqual(self.client.get('/api/max-edge-shoulder/mega645?limit=0').status_code, 400)
+        self.assertEqual(self.client.get('/api/max-edge-shoulder/mega645?limit=5001').status_code, 400)
+
+        for n_pool, k_draw in [(10, 5), (10, 6), (12, 7)]:
+            all_draws = [list(c) for c in itertools.combinations(range(1, n_pool + 1), k_draw)]
+            bf_stats = _compute_max_edge_shoulder_stats(n_pool, k_draw, all_draws)
+            self.assertEqual(bf_stats['min_possible_value'], 0)
+            self.assertEqual(bf_stats['max_possible_value'], n_pool - k_draw)
+            self.assertAlmostEqual(
+                bf_stats['mean_max_edge_shoulder'],
+                bf_stats['expected_max_edge_shoulder'],
+                places=4,
+            )
+            self.assertAlmostEqual(bf_stats['chi_square'], 0.0, places=4)
+            p_sum = sum(row['theoretical_pct'] for row in bf_stats['distribution'])
+            self.assertAlmostEqual(p_sum, 100.0, places=2)
+            self.assertTrue(
+                all(abs(row['delta_pct']) <= 0.02 for row in bf_stats['distribution']),
+                f'Combinatorial mismatch on N={n_pool}, k={k_draw}: {bf_stats["distribution"]}',
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch('backend.app.DATA_DIR', tmpdir), patch('scraper.DATA_DIR', tmpdir):
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': []}), encoding='utf-8')
+                self.assertEqual(self.client.get('/api/max-edge-shoulder/mega645').status_code, 404)
+
+                # M = max(a_2 - 2, N - a_{k-1} - 1) on N=45:
+                # draw 001: a2=5->3, a5=40->4 => M=4
+                # draw 002: a2=12->10, a5=42->2 => M=10
+                # draw 003: a2=9->7, a5=37->7 => M=7
+                draws = [
+                    {'draw_id': '001', 'numbers': [1, 5, 12, 25, 40, 44]},
+                    {'draw_id': '002', 'numbers': [2, 12, 19, 31, 42, 45]},
+                    {'draw_id': '003', 'numbers': [4, 9, 18, 29, 37, 43]},
+                ]
+                Path(tmpdir, 'mega645.json').write_text(json.dumps({'draws': draws}), encoding='utf-8')
+
+                res = self.client.get('/api/max-edge-shoulder/mega645')
+                self.assertEqual(res.status_code, 200)
+                data = res.get_json()
+                self.assertEqual(data['total_draws'], 3)
+                self.assertEqual(data['pool_size'], 45)
+                self.assertEqual(data['numbers_drawn'], 6)
+                self.assertEqual(data['min_possible_value'], 0)
+                self.assertEqual(data['max_possible_value'], 39)
+                self.assertEqual(data['latest_left_edge_shoulder'], 7)
+                self.assertEqual(data['latest_right_edge_shoulder'], 7)
+                self.assertEqual(data['latest_max_edge_shoulder'], 7)
+                self.assertAlmostEqual(data['mean_max_edge_shoulder'], 7.0, places=4)
+                self.assertEqual(data['median_max_edge_shoulder'], 7.0)
+                row_10 = next(r for r in data['distribution'] if r['max_edge_shoulder'] == 10)
+                self.assertEqual(row_10['draws'], 1)
+
+                limited = self.client.get('/api/max-edge-shoulder/mega645?limit=2')
+                self.assertEqual(limited.status_code, 200)
+                self.assertEqual(limited.get_json()['total_draws'], 2)
+
+        for game, exp_max in [('power655', 49), ('power535', 30), ('keno', 60)]:
+            live_res = self.client.get(f'/api/max-edge-shoulder/{game}?limit=20')
+            self.assertIn(live_res.status_code, (200, 404))
+            if live_res.status_code == 200:
+                live_data = live_res.get_json()
+                self.assertEqual(live_data['min_possible_value'], 0)
+                self.assertEqual(live_data['max_possible_value'], exp_max)
+                p_sum = sum(r['theoretical_pct'] for r in live_data['distribution'])
+                self.assertTrue(99.5 <= p_sum <= 100.5, f'p_sum={p_sum}')
+
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        insights_js = (repo_root / 'frontend' / 'insights-tab.js').read_text(encoding='utf-8')
+        self.assertIn('id="btnMaxEdgeShoulderBacktest"', index_html)
+        self.assertIn('btnMaxEdgeShoulderBacktest', insights_js)
+        self.assertIn('/api/max-edge-shoulder/', insights_js)
+
 
 if __name__ == '__main__':
     unittest.main()

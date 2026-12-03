@@ -132,6 +132,7 @@ python -m unittest discover tests
 | `GET /api/edge-shoulder-asymmetry/<game_type>` | Left-vs-right combined outer edge+shoulder asymmetry (`(a_2 - 2) - (N - a_{k-1} - 1)`) exact zero-mean symmetric distribution & chi-square diagnostic (`?limit=`) |
 | `GET /api/edge-shoulder-sum/<game_type>` | Combined left+right outer edge+shoulder span (`(a_2 - 2) + (N - a_{k-1} - 1)`) exact Vandermonde distribution, balanced band & chi-square diagnostic (`?limit=`) |
 | `GET /api/min-edge-shoulder/<game_type>` | Minimum outer edge+shoulder span (`min(a_2 - 2, N - a_{k-1} - 1)`) exact order-statistic combinatorial distribution, tight band & chi-square diagnostic (`?limit=`) |
+| `GET /api/max-edge-shoulder/<game_type>` | Maximum outer edge+shoulder span (`max(a_2 - 2, N - a_{k-1} - 1)`) exact order-statistic combinatorial distribution, wide band & chi-square diagnostic (`?limit=`) |
 | `GET /api/summary` | Lightweight per-game dataset counts, latest draws, artifact readiness & break-even overview |
 
 ## What the real data says (as of 2026-10-29)
